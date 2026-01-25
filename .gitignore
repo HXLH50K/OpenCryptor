@@ -1,0 +1,38 @@
+# Rust 构建目录
+/target/
+
+# Cargo lock file (usually not committed for libraries, can be committed for applications)
+# Cargo.lock
+
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+*.code-workspace
+
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+*.crypto
+
+*.log
+*.tmp
+*.temp
+
+/old/
+
+analysis.txt
+result.txt
+
+**/*.rs.bk
+*.pdb
+
+.env
+.env.local
+
+*.key
+*.pem
+*.p12
