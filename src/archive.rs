@@ -1,9 +1,9 @@
-//! Archive 解析和解密模块
+﻿//! Archive 解析和解密模块
 //!
 //! 处理 .crypto 文件的完整解密流程
 
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use byteorder::{LittleEndian, ReadBytesExt};
@@ -34,7 +34,7 @@ pub struct FileEntry {
 
 /// Archive 解密器
 pub struct ArchiveDecryptor {
-    reader: BufReader<File>,
+    file: File,
     locator: Locator,
     master_key: Vec<u8>,
 }
@@ -42,19 +42,18 @@ pub struct ArchiveDecryptor {
 impl ArchiveDecryptor {
     /// 打开 .crypto 文件并验证密码
     pub fn open<P: AsRef<Path>>(path: P, password: &str) -> Result<Self> {
-        let file = File::open(path.as_ref())?;
-        let mut reader = BufReader::new(file);
+        let mut file = File::open(path.as_ref())?;
         
         // 1. 验证 Magic Header
         let mut magic = [0u8; 4];
-        reader.read_exact(&mut magic)?;
+        file.read_exact(&mut magic)?;
         
         if &magic != MAGIC_HEADER {
             return Err(CryptoError::InvalidMagicHeader);
         }
         
         // 2. 读取 Locator
-        let mut locator = Locator::from_reader(&mut reader)?;
+        let mut locator = Locator::from_reader(&mut file)?;
         
         // 3. 派生 Master Key
         let master_key = derive_master_key(password, &locator.salt, locator.aes_key_bits());
@@ -87,7 +86,7 @@ impl ArchiveDecryptor {
         }
         
         Ok(Self {
-            reader,
+            file,
             locator,
             master_key,
         })
@@ -96,7 +95,7 @@ impl ArchiveDecryptor {
     /// 列出 archive 中的所有文件
     pub fn list_files(&mut self) -> Result<Vec<FileEntry>> {
         // 跳转到 Central Directory
-        self.reader.seek(SeekFrom::Start(self.locator.directory_position))?;
+        self.file.seek(SeekFrom::Start(self.locator.directory_position))?;
         
         let mut entries = Vec::new();
         let dir_end = self.locator.directory_position + self.locator.directory_size;
@@ -107,7 +106,7 @@ impl ArchiveDecryptor {
             entries = self.parse_directory_entries(&encrypted_dir)?;
         } else {
             // 直接解析
-            while self.reader.stream_position()? < dir_end {
+            while self.file.stream_position()? < dir_end {
                 if let Ok(entry) = self.read_directory_entry() {
                     entries.push(entry);
                 } else {
@@ -121,7 +120,7 @@ impl ArchiveDecryptor {
     
     /// 读取加密的 Central Directory (流式解密)
     fn read_encrypted_directory(&mut self) -> Result<Vec<u8>> {
-        self.reader.seek(SeekFrom::Start(self.locator.directory_position))?;
+        self.file.seek(SeekFrom::Start(self.locator.directory_position))?;
         
         // 计算 Session Key Block 大小
         let has_hmac = self.locator.hmac_directory();
@@ -133,7 +132,7 @@ impl ArchiveDecryptor {
         let aligned_size = ((session_block_size + 15) / 16) * 16;
         
         let mut session_encrypted = vec![0u8; aligned_size];
-        self.reader.read_exact(&mut session_encrypted)?;
+        self.file.read_exact(&mut session_encrypted)?;
         
         let session = if has_hmac {
             SessionKeyBlock::decrypt_with_hmac(&self.master_key, &session_encrypted)?
@@ -147,7 +146,7 @@ impl ArchiveDecryptor {
         
         // 读取加密的目录数据
         let mut encrypted_dir = vec![0u8; ciphertext_size];
-        self.reader.read_exact(&mut encrypted_dir)?;
+        self.file.read_exact(&mut encrypted_dir)?;
         
         // 解密 (使用无 padding 模式)
         let decrypted = crate::crypto::aes_decrypt_no_padding(&session.session_key, &session.iv, &encrypted_dir)?;
@@ -278,15 +277,15 @@ impl ArchiveDecryptor {
     /// 读取单个目录条目 (非加密模式)
     fn read_directory_entry(&mut self) -> Result<FileEntry> {
         let mut tag = [0u8; 4];
-        self.reader.read_exact(&mut tag)?;
+        self.file.read_exact(&mut tag)?;
         
         if &tag != TAG_DIRECTORY {
             return Err(CryptoError::InvalidFormat("Expected HDDR tag".to_string()));
         }
         
-        let record_size = self.reader.read_u32::<LittleEndian>()? as usize;
+        let record_size = self.file.read_u32::<LittleEndian>()? as usize;
         let mut record_data = vec![0u8; record_size];
-        self.reader.read_exact(&mut record_data)?;
+        self.file.read_exact(&mut record_data)?;
         
         Self::parse_single_entry_tlv(&record_data)
     }
@@ -316,7 +315,7 @@ impl ArchiveDecryptor {
         }
         
         // 跳转到文件位置
-        self.reader.seek(SeekFrom::Start(entry.data_offset))?;
+        self.file.seek(SeekFrom::Start(entry.data_offset))?;
         
         if self.locator.encrypt_files() {
             // 加密模式：Session Key Block + 加密的 Local Header + 加密的文件数据
@@ -348,7 +347,7 @@ impl ArchiveDecryptor {
         
         // 读取并解密 Session Key Block
         let mut session_encrypted = vec![0u8; aligned_size];
-        self.reader.read_exact(&mut session_encrypted)?;
+        self.file.read_exact(&mut session_encrypted)?;
         
         let session = if has_hmac {
             SessionKeyBlock::decrypt_with_hmac(&self.master_key, &session_encrypted)?
@@ -358,7 +357,7 @@ impl ArchiveDecryptor {
         
         // 读取并解密第一个块获取 Local Header 信息
         let mut first_block_encrypted = vec![0u8; 16];
-        self.reader.read_exact(&mut first_block_encrypted)?;
+        self.file.read_exact(&mut first_block_encrypted)?;
         let first_block = crate::crypto::aes_decrypt_no_padding(&session.session_key, &session.iv, &first_block_encrypted)?;
         
         let tag = &first_block[0..4];
@@ -381,14 +380,13 @@ impl ArchiveDecryptor {
         };
         let encrypted_data_size = ((data_size + 15) / 16) * 16;
         
-        // 创建输出文件
-        let output_file = File::create(output_path)?;
-        let mut output_writer = std::io::BufWriter::new(output_file);
+        // 创建输出文件（直接写入，不使用 BufWriter 以减少内存占用）
+        let mut output_file = File::create(output_path)?;
         
         // 重新定位并读取 Local Header 以获取正确的 IV
-        self.reader.seek(SeekFrom::Start(entry.data_offset + aligned_size as u64))?;
+        self.file.seek(SeekFrom::Start(entry.data_offset + aligned_size as u64))?;
         let mut local_header_encrypted = vec![0u8; total_header_aligned];
-        self.reader.read_exact(&mut local_header_encrypted)?;
+        self.file.read_exact(&mut local_header_encrypted)?;
         
         // 获取最后一个密文块作为下一个数据的 IV
         let mut current_iv: [u8; 16] = local_header_encrypted[local_header_encrypted.len()-16..].try_into().unwrap();
@@ -418,7 +416,7 @@ impl ArchiveDecryptor {
             while remaining > 0 {
                 let to_read = remaining.min(BUFFER_SIZE);
                 
-                let actually_read = self.reader.read(&mut buffer[..to_read])?;
+                let actually_read = self.file.read(&mut buffer[..to_read])?;
                 if actually_read == 0 {
                     break;
                 }
@@ -459,7 +457,7 @@ impl ArchiveDecryptor {
                 if n == 0 {
                     break;
                 }
-                output_writer.write_all(&decompressed_chunk[..n])?;
+                output_file.write_all(&decompressed_chunk[..n])?;
             }
             // 显式释放 decrypted_buffer
             drop(decrypted_buffer);
@@ -468,12 +466,15 @@ impl ArchiveDecryptor {
             let mut total_written = 0usize;
             // 预分配固定大小的缓冲区，复用以避免重复分配
             let mut buffer = vec![0u8; BUFFER_SIZE];
+            // 定期刷新计数器（每 64 MB 刷新一次以减少内存压力）
+            let mut bytes_since_flush = 0usize;
+            const FLUSH_INTERVAL: usize = 64 * 1024 * 1024; // 64 MB
             
             while remaining > 0 && total_written < data_size {
                 let to_read = remaining.min(BUFFER_SIZE);
                 
                 // 直接读取到预分配的缓冲区
-                let actually_read = self.reader.read(&mut buffer[..to_read])?;
+                let actually_read = self.file.read(&mut buffer[..to_read])?;
                 if actually_read == 0 {
                     break;
                 }
@@ -493,9 +494,16 @@ impl ArchiveDecryptor {
                 
                 // 写入（注意不要超过 data_size）
                 let to_write = (data_size - total_written).min(aligned_chunk_size);
-                output_writer.write_all(&buffer[..to_write])?;
+                output_file.write_all(&buffer[..to_write])?;
                 total_written += to_write;
                 remaining -= aligned_chunk_size;
+                bytes_since_flush += to_write;
+                
+                // 定期刷新以减少内存压力
+                if bytes_since_flush >= FLUSH_INTERVAL {
+                    output_file.sync_data()?;
+                    bytes_since_flush = 0;
+                }
                 
                 // 更新进度
                 if let Some(ref pb) = progress {
@@ -509,7 +517,6 @@ impl ArchiveDecryptor {
             pb.finish_with_message("完成");
         }
         
-        output_writer.flush()?;
         Ok(())
     }
     
@@ -517,18 +524,18 @@ impl ArchiveDecryptor {
     fn extract_plain_file(&mut self, entry: &FileEntry, output_path: &Path) -> Result<()> {
         // 读取 Local Header
         let mut tag = [0u8; 4];
-        self.reader.read_exact(&mut tag)?;
+        self.file.read_exact(&mut tag)?;
         if &tag != TAG_LOCAL_FILE {
             return Err(CryptoError::InvalidFormat("Expected HDLC tag".to_string()));
         }
         
-        let local_header_size = self.reader.read_u32::<LittleEndian>()? as usize;
-        self.reader.seek(SeekFrom::Current(local_header_size as i64))?;
+        let local_header_size = self.file.read_u32::<LittleEndian>()? as usize;
+        self.file.seek(SeekFrom::Current(local_header_size as i64))?;
         
         // 读取文件数据
         let data_size = entry.original_size as usize;
         let mut data = vec![0u8; data_size];
-        self.reader.read_exact(&mut data)?;
+        self.file.read_exact(&mut data)?;
         
         // 写入文件
         let mut output_file = File::create(output_path)?;
@@ -558,19 +565,18 @@ impl ArchiveDecryptor {
 
 /// 快速读取文件的 Hint (无需密码)
 pub fn read_hint<P: AsRef<Path>>(path: P) -> Result<(String, Locator)> {
-    let file = File::open(path.as_ref())?;
-    let mut reader = BufReader::new(file);
+    let mut file = File::open(path.as_ref())?;
     
     // 验证 Magic Header
     let mut magic = [0u8; 4];
-    reader.read_exact(&mut magic)?;
+    file.read_exact(&mut magic)?;
     
     if &magic != MAGIC_HEADER {
         return Err(CryptoError::InvalidMagicHeader);
     }
     
     // 读取 Locator
-    let locator = Locator::from_reader(&mut reader)?;
+    let locator = Locator::from_reader(&mut file)?;
     
     Ok((locator.hint.clone(), locator))
 }
