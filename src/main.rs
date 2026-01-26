@@ -106,9 +106,10 @@ fn cmd_decrypt(file: &PathBuf, password: &str, output: Option<PathBuf>) -> Resul
     println!("✅ 密码验证成功");
     
     let output_dir = output.unwrap_or_else(|| std::env::current_dir().unwrap());
-    println!("输出目录: {}", output_dir.display());
+    println!("输出目录: {}\n", output_dir.display());
     
-    let extracted = decryptor.extract_all(&output_dir)?;
+    // 使用带进度显示的解密
+    let extracted = decryptor.extract_all_with_progress(&output_dir, true)?;
     
     println!("\n✅ 解密完成! 共 {} 个文件:", extracted.len());
     for path in &extracted {

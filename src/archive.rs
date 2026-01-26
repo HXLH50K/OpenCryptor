@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use byteorder::{LittleEndian, ReadBytesExt};
 use flate2::read::ZlibDecoder;
+use indicatif::{ProgressBar, ProgressStyle};
 
 use crate::constants::*;
 use crate::crypto::{derive_master_key, verify_password_with_directory, verify_password_without_directory, SessionKeyBlock};
@@ -295,6 +296,11 @@ impl ArchiveDecryptor {
     /// 文件结构 (当 encryptFiles = YES):
     /// [Session Key Block (加密, 用Master Key)] + [Local Header + File Data (加密, 用Session Key)]
     pub fn extract_file(&mut self, entry: &FileEntry, output_dir: &Path) -> Result<PathBuf> {
+        self.extract_file_with_progress(entry, output_dir, false)
+    }
+    
+    /// 解密单个文件到指定路径（带进度显示）
+    pub fn extract_file_with_progress(&mut self, entry: &FileEntry, output_dir: &Path, show_progress: bool) -> Result<PathBuf> {
         // 处理路径：去掉开头的 /
         let clean_name = entry.name.trim_start_matches('/');
         let output_path = output_dir.join(clean_name);
@@ -314,7 +320,7 @@ impl ArchiveDecryptor {
         
         if self.locator.encrypt_files() {
             // 加密模式：Session Key Block + 加密的 Local Header + 加密的文件数据
-            self.extract_encrypted_file(entry, &output_path)?;
+            self.extract_encrypted_file_with_progress(entry, &output_path, show_progress)?;
         } else {
             // 非加密模式：Local Header + 文件数据
             self.extract_plain_file(entry, &output_path)?;
@@ -323,12 +329,14 @@ impl ArchiveDecryptor {
         Ok(output_path)
     }
     
-    /// 解密加密文件
+    /// 解密加密文件（流式处理，内存优化，带可选进度显示）
     ///
-    /// 原版 ENCryptor 使用流式 CBC 解密：
-    /// Session Key Block 用 Master Key 单独解密
-    /// 然后 Local Header + File Data 作为一个连续的流用 Session Key 解密
-    fn extract_encrypted_file(&mut self, entry: &FileEntry, output_path: &Path) -> Result<()> {
+    /// 使用固定大小缓冲区（1 MB），分块读取、解密、解压、写入
+    /// 参考 Encrypto 原版的 CommonCrypto 流式实现
+    fn extract_encrypted_file_with_progress(&mut self, entry: &FileEntry, output_path: &Path, show_progress: bool) -> Result<()> {
+        // 缓冲区大小：1 MB（必须是 16 字节的倍数）
+        const BUFFER_SIZE: usize = 1024 * 1024;
+        
         // 计算 Session Key Block 大小
         let has_hmac = self.locator.hmac_files();
         let session_block_size = if has_hmac {
@@ -348,12 +356,9 @@ impl ArchiveDecryptor {
             SessionKeyBlock::decrypt_without_hmac(&self.master_key, &session_encrypted)?
         };
         
-        // 读取所有加密数据（Local Header + File Data）作为一个连续的流
-        // 先读取 16 字节获取 Local Header 大小
+        // 读取并解密第一个块获取 Local Header 信息
         let mut first_block_encrypted = vec![0u8; 16];
         self.reader.read_exact(&mut first_block_encrypted)?;
-        
-        // 解密第一个块获取 Local Header 信息
         let first_block = crate::crypto::aes_decrypt_no_padding(&session.session_key, &session.iv, &first_block_encrypted)?;
         
         let tag = &first_block[0..4];
@@ -363,9 +368,10 @@ impl ArchiveDecryptor {
         
         let local_header_size = u32::from_le_bytes([first_block[4], first_block[5], first_block[6], first_block[7]]) as usize;
         
-        // 计算 Local Header 对齐后的总大小 (tag + size + data)
+        // 计算 Local Header 对齐后的总大小
         let total_header_with_tag = 8 + local_header_size;
         let total_header_aligned = ((total_header_with_tag + 15) / 16) * 16;
+        let _remaining_header_size = total_header_aligned - 16;
         
         // 文件数据大小
         let data_size = if entry.compressed_size > 0 {
@@ -375,39 +381,134 @@ impl ArchiveDecryptor {
         };
         let encrypted_data_size = ((data_size + 15) / 16) * 16;
         
-        // 读取剩余的加密数据 (Local Header 剩余部分 + File Data)
-        let remaining_header_size = total_header_aligned - 16; // 已读取 16 字节
-        let total_remaining = remaining_header_size + encrypted_data_size;
+        // 创建输出文件
+        let output_file = File::create(output_path)?;
+        let mut output_writer = std::io::BufWriter::new(output_file);
         
-        let mut remaining_encrypted = vec![0u8; total_remaining];
-        self.reader.read_exact(&mut remaining_encrypted)?;
+        // 重新定位并读取 Local Header 以获取正确的 IV
+        self.reader.seek(SeekFrom::Start(entry.data_offset + aligned_size as u64))?;
+        let mut local_header_encrypted = vec![0u8; total_header_aligned];
+        self.reader.read_exact(&mut local_header_encrypted)?;
         
-        // CBC 模式下，下一个块的 IV 是上一个密文块
-        // first_block_encrypted 的最后 16 字节是下一个块的 IV
-        let next_iv: [u8; 16] = first_block_encrypted[first_block_encrypted.len()-16..].try_into().unwrap();
+        // 获取最后一个密文块作为下一个数据的 IV
+        let mut current_iv: [u8; 16] = local_header_encrypted[local_header_encrypted.len()-16..].try_into().unwrap();
         
-        // 解密剩余数据
-        let remaining_decrypted = crate::crypto::aes_decrypt_no_padding(&session.session_key, &next_iv, &remaining_encrypted)?;
-        
-        // 跳过 Local Header 剩余部分，提取文件数据
-        let file_data_start = remaining_header_size;
-        let file_data = &remaining_decrypted[file_data_start..file_data_start + data_size];
-        
-        // 解压缩
-        let final_data = if entry.compressed_size > 0 {
-            let mut decoder = ZlibDecoder::new(file_data);
-            let mut decompressed = Vec::new();
-            decoder.read_to_end(&mut decompressed)
-                .map_err(|e| CryptoError::DecompressionFailed(e.to_string()))?;
-            decompressed
+        // 创建进度条
+        let progress = if show_progress {
+            let pb = ProgressBar::new(encrypted_data_size as u64);
+            pb.set_style(ProgressStyle::default_bar()
+                .template("{spinner:.green} [{elapsed_precise}] [{bar:40.cyan/blue}] {bytes}/{total_bytes} ({bytes_per_sec}, ETA: {eta})")
+                .unwrap()
+                .progress_chars("#>-"));
+            Some(pb)
         } else {
-            file_data.to_vec()
+            None
         };
         
-        // 写入文件
-        let mut output_file = File::create(output_path)?;
-        output_file.write_all(&final_data)?;
+        // 现在流式读取和解密文件数据
+        let mut remaining = encrypted_data_size;
+        let mut decrypted_buffer = Vec::with_capacity(BUFFER_SIZE);
         
+        // 如果需要解压缩，使用流式解压
+        if entry.compressed_size > 0 {
+            // 压缩文件：先收集所有解密数据，再解压
+            while remaining > 0 {
+                let to_read = remaining.min(BUFFER_SIZE);
+                let aligned_to_read = ((to_read + 15) / 16) * 16;
+                
+                let mut encrypted_chunk = vec![0u8; aligned_to_read.min(remaining)];
+                let actually_read = self.reader.read(&mut encrypted_chunk)?;
+                if actually_read == 0 {
+                    break;
+                }
+                encrypted_chunk.truncate(actually_read);
+                
+                // 确保是 16 字节对齐
+                let aligned_chunk_size = (encrypted_chunk.len() / 16) * 16;
+                if aligned_chunk_size == 0 {
+                    break;
+                }
+                encrypted_chunk.truncate(aligned_chunk_size);
+                
+                // 保存最后一个密文块用于下一轮 IV
+                let next_iv: [u8; 16] = encrypted_chunk[encrypted_chunk.len()-16..].try_into().unwrap();
+                
+                // 解密
+                let decrypted = crate::crypto::aes_decrypt_no_padding(&session.session_key, &current_iv, &encrypted_chunk)?;
+                current_iv = next_iv;
+                
+                decrypted_buffer.extend_from_slice(&decrypted);
+                remaining -= aligned_chunk_size;
+                
+                // 更新进度
+                if let Some(ref pb) = progress {
+                    pb.set_position((encrypted_data_size - remaining) as u64);
+                }
+            }
+            
+            // 截取到实际数据大小
+            if decrypted_buffer.len() > data_size {
+                decrypted_buffer.truncate(data_size);
+            }
+            
+            // 解压缩
+            let mut decoder = ZlibDecoder::new(&decrypted_buffer[..]);
+            let mut decompressed_chunk = vec![0u8; 64 * 1024];
+            loop {
+                let n = decoder.read(&mut decompressed_chunk)
+                    .map_err(|e| CryptoError::DecompressionFailed(e.to_string()))?;
+                if n == 0 {
+                    break;
+                }
+                output_writer.write_all(&decompressed_chunk[..n])?;
+            }
+        } else {
+            // 不需要解压缩，直接流式写入
+            let mut total_written = 0usize;
+            
+            while remaining > 0 && total_written < data_size {
+                let to_read = remaining.min(BUFFER_SIZE);
+                
+                let mut encrypted_chunk = vec![0u8; to_read];
+                let actually_read = self.reader.read(&mut encrypted_chunk)?;
+                if actually_read == 0 {
+                    break;
+                }
+                encrypted_chunk.truncate(actually_read);
+                
+                // 确保是 16 字节对齐
+                let aligned_chunk_size = (encrypted_chunk.len() / 16) * 16;
+                if aligned_chunk_size == 0 {
+                    break;
+                }
+                encrypted_chunk.truncate(aligned_chunk_size);
+                
+                // 保存最后一个密文块用于下一轮 IV
+                let next_iv: [u8; 16] = encrypted_chunk[encrypted_chunk.len()-16..].try_into().unwrap();
+                
+                // 解密
+                let decrypted = crate::crypto::aes_decrypt_no_padding(&session.session_key, &current_iv, &encrypted_chunk)?;
+                current_iv = next_iv;
+                
+                // 写入（注意不要超过 data_size）
+                let to_write = (data_size - total_written).min(decrypted.len());
+                output_writer.write_all(&decrypted[..to_write])?;
+                total_written += to_write;
+                remaining -= aligned_chunk_size;
+                
+                // 更新进度
+                if let Some(ref pb) = progress {
+                    pb.set_position((encrypted_data_size - remaining) as u64);
+                }
+            }
+        }
+        
+        // 完成进度条
+        if let Some(pb) = progress {
+            pb.finish_with_message("完成");
+        }
+        
+        output_writer.flush()?;
         Ok(())
     }
     
@@ -437,11 +538,16 @@ impl ArchiveDecryptor {
     
     /// 解密所有文件到指定目录
     pub fn extract_all(&mut self, output_dir: &Path) -> Result<Vec<PathBuf>> {
+        self.extract_all_with_progress(output_dir, false)
+    }
+    
+    /// 解密所有文件到指定目录（带进度显示）
+    pub fn extract_all_with_progress(&mut self, output_dir: &Path, show_progress: bool) -> Result<Vec<PathBuf>> {
         let entries = self.list_files()?;
         let mut extracted = Vec::new();
         
         for entry in &entries {
-            let path = self.extract_file(entry, output_dir)?;
+            let path = self.extract_file_with_progress(entry, output_dir, show_progress)?;
             extracted.push(path);
         }
         
