@@ -17,6 +17,9 @@ pub enum CryptoError {
     #[error("Unsupported AES key length: {0}")]
     UnsupportedKeyLength(u8),
 
+    #[error("Decryption failed")]
+    DecryptionFailed,
+
     #[error("HMAC verification failed")]
     HmacVerificationFailed,
 

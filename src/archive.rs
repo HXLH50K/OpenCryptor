@@ -407,37 +407,36 @@ impl ArchiveDecryptor {
         
         // 现在流式读取和解密文件数据
         let mut remaining = encrypted_data_size;
-        let mut decrypted_buffer = Vec::with_capacity(BUFFER_SIZE);
         
         // 如果需要解压缩，使用流式解压
         if entry.compressed_size > 0 {
-            // 压缩文件：先收集所有解密数据，再解压
+            // 压缩文件：使用固定缓冲区收集解密数据，再解压
+            // 注意：对于大型压缩文件，这仍会使用较多内存
+            let mut decrypted_buffer = Vec::with_capacity(data_size.min(BUFFER_SIZE * 8)); // 最多预分配 8 MB
+            let mut buffer = vec![0u8; BUFFER_SIZE];
+            
             while remaining > 0 {
                 let to_read = remaining.min(BUFFER_SIZE);
-                let aligned_to_read = ((to_read + 15) / 16) * 16;
                 
-                let mut encrypted_chunk = vec![0u8; aligned_to_read.min(remaining)];
-                let actually_read = self.reader.read(&mut encrypted_chunk)?;
+                let actually_read = self.reader.read(&mut buffer[..to_read])?;
                 if actually_read == 0 {
                     break;
                 }
-                encrypted_chunk.truncate(actually_read);
                 
                 // 确保是 16 字节对齐
-                let aligned_chunk_size = (encrypted_chunk.len() / 16) * 16;
+                let aligned_chunk_size = (actually_read / 16) * 16;
                 if aligned_chunk_size == 0 {
                     break;
                 }
-                encrypted_chunk.truncate(aligned_chunk_size);
                 
-                // 保存最后一个密文块用于下一轮 IV
-                let next_iv: [u8; 16] = encrypted_chunk[encrypted_chunk.len()-16..].try_into().unwrap();
+                // 保存最后一个密文块用于下一轮 IV（在解密前保存！）
+                let next_iv: [u8; 16] = buffer[aligned_chunk_size-16..aligned_chunk_size].try_into().unwrap();
                 
-                // 解密
-                let decrypted = crate::crypto::aes_decrypt_no_padding(&session.session_key, &current_iv, &encrypted_chunk)?;
+                // 原地解密
+                crate::crypto::aes_decrypt_no_padding_inplace(&session.session_key, &current_iv, &mut buffer[..aligned_chunk_size])?;
                 current_iv = next_iv;
                 
-                decrypted_buffer.extend_from_slice(&decrypted);
+                decrypted_buffer.extend_from_slice(&buffer[..aligned_chunk_size]);
                 remaining -= aligned_chunk_size;
                 
                 // 更新进度
@@ -462,37 +461,39 @@ impl ArchiveDecryptor {
                 }
                 output_writer.write_all(&decompressed_chunk[..n])?;
             }
+            // 显式释放 decrypted_buffer
+            drop(decrypted_buffer);
         } else {
-            // 不需要解压缩，直接流式写入
+            // 不需要解压缩，直接流式写入（使用原地解密，零拷贝）
             let mut total_written = 0usize;
+            // 预分配固定大小的缓冲区，复用以避免重复分配
+            let mut buffer = vec![0u8; BUFFER_SIZE];
             
             while remaining > 0 && total_written < data_size {
                 let to_read = remaining.min(BUFFER_SIZE);
                 
-                let mut encrypted_chunk = vec![0u8; to_read];
-                let actually_read = self.reader.read(&mut encrypted_chunk)?;
+                // 直接读取到预分配的缓冲区
+                let actually_read = self.reader.read(&mut buffer[..to_read])?;
                 if actually_read == 0 {
                     break;
                 }
-                encrypted_chunk.truncate(actually_read);
                 
                 // 确保是 16 字节对齐
-                let aligned_chunk_size = (encrypted_chunk.len() / 16) * 16;
+                let aligned_chunk_size = (actually_read / 16) * 16;
                 if aligned_chunk_size == 0 {
                     break;
                 }
-                encrypted_chunk.truncate(aligned_chunk_size);
                 
-                // 保存最后一个密文块用于下一轮 IV
-                let next_iv: [u8; 16] = encrypted_chunk[encrypted_chunk.len()-16..].try_into().unwrap();
+                // 保存最后一个密文块用于下一轮 IV（在解密前保存！）
+                let next_iv: [u8; 16] = buffer[aligned_chunk_size-16..aligned_chunk_size].try_into().unwrap();
                 
-                // 解密
-                let decrypted = crate::crypto::aes_decrypt_no_padding(&session.session_key, &current_iv, &encrypted_chunk)?;
+                // 原地解密（零拷贝）
+                crate::crypto::aes_decrypt_no_padding_inplace(&session.session_key, &current_iv, &mut buffer[..aligned_chunk_size])?;
                 current_iv = next_iv;
                 
                 // 写入（注意不要超过 data_size）
-                let to_write = (data_size - total_written).min(decrypted.len());
-                output_writer.write_all(&decrypted[..to_write])?;
+                let to_write = (data_size - total_written).min(aligned_chunk_size);
+                output_writer.write_all(&buffer[..to_write])?;
                 total_written += to_write;
                 remaining -= aligned_chunk_size;
                 

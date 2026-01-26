@@ -75,71 +75,46 @@ pub fn aes_decrypt(key: &[u8], iv: &[u8; 16], ciphertext: &[u8]) -> Result<Vec<u
 ///
 /// 原版 ENCryptor 在解密 Locator 字段和 Session Key Block 时使用无 padding 模式
 pub fn aes_decrypt_no_padding(key: &[u8], iv: &[u8; 16], ciphertext: &[u8]) -> Result<Vec<u8>> {
-    use aes::cipher::{BlockDecrypt, KeyInit};
+    let mut buffer = ciphertext.to_vec();
+    aes_decrypt_no_padding_inplace(key, iv, &mut buffer)?;
+    Ok(buffer)
+}
+
+/// 使用 AES-CBC 原地解密数据 (无 padding, 零拷贝)
+///
+/// 直接在缓冲区中解密，避免内存分配
+pub fn aes_decrypt_no_padding_inplace(key: &[u8], iv: &[u8; 16], buffer: &mut [u8]) -> Result<()> {
+    use aes::cipher::block_padding::NoPadding;
     
-    if ciphertext.len() % 16 != 0 {
+    if buffer.len() % 16 != 0 {
         return Err(CryptoError::InvalidFormat(
-            "Ciphertext length must be multiple of 16".to_string()
+            "Buffer length must be multiple of 16".to_string()
         ));
     }
     
-    let mut result = Vec::with_capacity(ciphertext.len());
-    let mut prev_block = *iv;
-    
     match key.len() {
         16 => {
-            let cipher = aes::Aes128::new_from_slice(key)
+            let decryptor = Aes128CbcDec::new_from_slices(key, iv)
                 .map_err(|e| CryptoError::InvalidFormat(e.to_string()))?;
-            
-            for chunk in ciphertext.chunks(16) {
-                let mut block = aes::Block::clone_from_slice(chunk);
-                cipher.decrypt_block(&mut block);
-                
-                // CBC: XOR with previous ciphertext block
-                for (i, byte) in block.iter_mut().enumerate() {
-                    *byte ^= prev_block[i];
-                }
-                
-                result.extend_from_slice(&block);
-                prev_block.copy_from_slice(chunk);
-            }
+            decryptor.decrypt_padded_mut::<NoPadding>(buffer)
+                .map_err(|_| CryptoError::DecryptionFailed)?;
         }
         24 => {
-            let cipher = aes::Aes192::new_from_slice(key)
+            let decryptor = Aes192CbcDec::new_from_slices(key, iv)
                 .map_err(|e| CryptoError::InvalidFormat(e.to_string()))?;
-            
-            for chunk in ciphertext.chunks(16) {
-                let mut block = aes::Block::clone_from_slice(chunk);
-                cipher.decrypt_block(&mut block);
-                
-                for (i, byte) in block.iter_mut().enumerate() {
-                    *byte ^= prev_block[i];
-                }
-                
-                result.extend_from_slice(&block);
-                prev_block.copy_from_slice(chunk);
-            }
+            decryptor.decrypt_padded_mut::<NoPadding>(buffer)
+                .map_err(|_| CryptoError::DecryptionFailed)?;
         }
         32 => {
-            let cipher = aes::Aes256::new_from_slice(key)
+            let decryptor = Aes256CbcDec::new_from_slices(key, iv)
                 .map_err(|e| CryptoError::InvalidFormat(e.to_string()))?;
-            
-            for chunk in ciphertext.chunks(16) {
-                let mut block = aes::Block::clone_from_slice(chunk);
-                cipher.decrypt_block(&mut block);
-                
-                for (i, byte) in block.iter_mut().enumerate() {
-                    *byte ^= prev_block[i];
-                }
-                
-                result.extend_from_slice(&block);
-                prev_block.copy_from_slice(chunk);
-            }
+            decryptor.decrypt_padded_mut::<NoPadding>(buffer)
+                .map_err(|_| CryptoError::DecryptionFailed)?;
         }
         len => return Err(CryptoError::UnsupportedKeyLength(len as u8)),
     }
     
-    Ok(result)
+    Ok(())
 }
 
 /// 验证密码是否正确 (当 encryptDirectory = YES)
