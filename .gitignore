@@ -36,3 +36,5 @@ result.txt
 *.key
 *.pem
 *.p12
+
+/output/
