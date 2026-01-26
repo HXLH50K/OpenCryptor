@@ -2,10 +2,11 @@
 target = "x86_64-pc-windows-msvc"
 
 [source.crates-io]
-replace-with = 'ustc'
+replace-with = 'tuna'
 
-[source.ustc]
-registry = "sparse+https://mirrors.ustc.edu.cn/crates.io-index/"
+[source.tuna]
+registry = "sparse+https://mirrors.tuna.tsinghua.edu.cn/crates.io-index/"
 
 [net]
 git-fetch-with-cli = true
+retry = 5

@@ -561,6 +561,12 @@ impl ArchiveDecryptor {
         
         Ok(extracted)
     }
+    
+    /// 获取所有文件的总加密大小（用于进度计算）
+    pub fn get_total_encrypted_size(&mut self) -> Result<u64> {
+        let entries = self.list_files()?;
+        Ok(entries.iter().map(|e| e.encrypted_size).sum())
+    }
 }
 
 /// 快速读取文件的 Hint (无需密码)

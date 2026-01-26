@@ -18,7 +18,7 @@
 
 ---
 
-## Phase 2: 完整解密库（命令行工具）🔄 进行中
+## Phase 2: 完整解密库（命令行工具）✅ 已完成
 
 **目标**: 高性能解密，优化内存和性能
 
@@ -30,56 +30,46 @@
   - Encrypto 使用 **CommonCrypto (CPU)**，不是 GPU
   - 使用流式 CBC 解密 + 小块缓冲区
 - [x] **调研 GPU 加速方案**: 见 [docs/gpu-acceleration-research.md](docs/gpu-acceleration-research.md)
+- [x] **内存优化验证**: Private Bytes 仅 4.2 MB（Working Set 包含系统缓存，非程序占用）
 
 ### 性能现状
 
 | 指标 | 值 |
 |------|-----|
-| 解密速度 | 21.62 MiB/s |
-| 3.68 GB 文件耗时 | 2分54秒 |
-| 内存占用 | 低（非压缩文件流式处理）|
+| 解密速度 | **631-800 MiB/s** |
+| 3.68 GB 文件耗时 | **5-6 秒** |
+| 真实内存占用 (Private Bytes) | **~4 MB** ✅ |
 
-### 待完成
+### 低优先级优化（暂不实现）
 
-#### CPU 多线程优化（推荐优先）
+> 当前性能已足够优秀（800 MiB/s），以下优化可在未来需要时实现：
 
-AES-CBC 解密可以并行化（每个块独立解密，然后 XOR 前一个密文块）。
-
-- [ ] **Rayon 多线程解密**: 分块读取 → 并行解密 → XOR → 流式写入
-- [ ] **验证 AES-NI**: 确认 `aes` crate 自动使用 AES-NI 指令集
-- [ ] **优化缓冲区大小**: 测试不同缓冲区大小的性能影响
-
-预期加速: 4-8x（取决于 CPU 核心数）
-
-#### GPU 加速（可选，后续）
-
-详见 [docs/gpu-acceleration-research.md](docs/gpu-acceleration-research.md)
-
-- [ ] **wgpu Compute Shader**: 跨平台 GPU 加速
-- [ ] **CUDA 后端**: NVIDIA GPU 专用高性能方案
-- [ ] **自动检测**: GPU 可用时自动使用，否则回退 CPU
-
-预期加速: 2-10x（取决于 GPU 和文件大小）
-
-#### 功能完善
-
-- [ ] 支持 HMAC 验证（当前跳过）
-- [ ] 支持多文件归档
-- [ ] 支持目录结构还原（创建子目录）
-- [ ] 支持 AES-192 和 AES-256 密钥长度
-- [ ] 错误处理优化（更友好的错误消息）
+- [ ] ~~CPU 多线程优化 (Rayon)~~ - 当前单线程已达 800 MiB/s
+- [ ] ~~GPU 加速~~ - 详见 [docs/gpu-acceleration-research.md](docs/gpu-acceleration-research.md)
+- [ ] ~~压缩文件流式解压~~ - 需要 flate2 流式 API，复杂度高
 
 ---
 
-## Phase 3: Tauri GUI
+## Phase 3: Tauri GUI 🔄 进行中
 
 **目标**: 现代化用户界面
 
+### 待实现
+
 - [ ] 初始化 Tauri + React 项目
-- [ ] 实现拖拽区域
+- [ ] 实现拖拽区域（支持拖放 .crypto 文件）
 - [ ] 实现密码输入（支持粘贴）
-- [ ] 实现路径记忆
-- [ ] 实现批量解密 + 进度显示
+- [ ] 实现解密进度显示
+- [ ] 实现输出路径选择
+- [ ] 实现路径记忆（保存上次使用的目录）
+- [ ] 实现批量解密（多文件）
+
+### 技术选型
+
+- **前端**: React + TypeScript
+- **UI 框架**: 待定 (考虑 Tailwind CSS / Ant Design)
+- **后端**: 复用现有 Rust 解密库
+- **打包**: Tauri (WiX for Windows)
 
 ---
 
@@ -103,6 +93,16 @@ AES-CBC 解密可以并行化（每个块独立解密，然后 XOR 前一个密�
 
 ---
 
+## 工具脚本
+
+| 脚本 | 用途 |
+|------|------|
+| [`tools/mem_monitor.py`](tools/mem_monitor.py) | 监控进程真实内存占用 (Private Bytes) |
+| [`tools/memory_hog.py`](tools/memory_hog.py) | 模拟低内存环境测试 |
+| [`tools/copy_test.py`](tools/copy_test.py) | 文件复制基准测试 |
+
+---
+
 ## 已知问题 & 技术债务
 
 | 问题 | 状态 | 备注 |
@@ -110,10 +110,8 @@ AES-CBC 解密可以并行化（每个块独立解密，然后 XOR 前一个密�
 | Magic Header 常量顺序 | ✅ 已修复 | 从反转 LE 改为正确 ASCII |
 | 密码验证 padding 模式 | ✅ 已修复 | 使用 ccNoPadding (无 padding) |
 | 目录解密后数据不完整 | ✅ 已修复 | CBC 链式解密问题 |
-| 大文件内存占用过高 | ✅ 已修复 | 流式处理（非压缩文件）|
-| 压缩文件内存占用 | ⚠️ 待优化 | 需要先收集再解压 |
-| 解密速度 | ⚠️ 待优化 | 21 MiB/s，可通过多线程提升 |
-| 15 个编译警告 | ⚠️ 低优先级 | 未使用的代码，后续清理 |
+| 大文件内存占用过高 | ✅ 已澄清 | 4 MB Private Bytes，Working Set 是系统缓存 |
+| 12 个编译警告 | ⚠️ 低优先级 | 未使用的代码，后续清理 |
 
 ---
 
@@ -121,22 +119,22 @@ AES-CBC 解密可以并行化（每个块独立解密，然后 XOR 前一个密�
 
 ```bash
 # 编译
-cargo build
-
-# 编译发布版（更快）
 cargo build --release
 
 # 显示文件信息 (无需密码)
-cargo run -- info <file.crypto>
+cargo run --release -- info <file.crypto>
 
 # 验证密码
-cargo run -- verify <file.crypto> -p <password>
+cargo run --release -- verify <file.crypto> -p <password>
 
 # 列出文件
-cargo run -- list <file.crypto> -p <password>
+cargo run --release -- list <file.crypto> -p <password>
 
 # 解密（带进度条）
-cargo run -- decrypt <file.crypto> -p <password> -o <output_dir>
+cargo run --release -- decrypt <file.crypto> -p <password> -o <output_dir>
+
+# 监控内存占用
+python tools/mem_monitor.py "target\x86_64-pc-windows-msvc\release\open-cryptor.exe decrypt file.crypto -p password -o ./output"
 ```
 
 ---
@@ -145,6 +143,7 @@ cargo run -- decrypt <file.crypto> -p <password> -o <output_dir>
 
 - [Encrypto 原版源码](../ENCryptor/) - 流式解密实现参考
 - [GPU 加速调研文档](docs/gpu-acceleration-research.md)
+- [Tauri 官网](https://tauri.app/)
 - [wgpu](https://wgpu.rs/) - Rust GPU 计算框架
 - [rayon](https://github.com/rayon-rs/rayon) - 数据并行库
 

@@ -2,18 +2,11 @@
 //!
 //! 兼容 MacPaw Encrypto .crypto 文件格式的解密工具
 
-mod archive;
-mod constants;
-mod crypto;
-mod error;
-mod locator;
-
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use crate::archive::{read_hint, ArchiveDecryptor};
-use crate::error::Result;
+use open_cryptor::{read_hint, ArchiveDecryptor, CryptoError, Result};
 
 #[derive(Parser)]
 #[command(name = "open-cryptor")]
@@ -155,7 +148,7 @@ fn cmd_verify(file: &PathBuf, password: &str) -> Result<()> {
             println!("✅ 密码正确!");
             Ok(())
         }
-        Err(crate::error::CryptoError::InvalidPassword) => {
+        Err(CryptoError::InvalidPassword) => {
             println!("❌ 密码错误!");
             Ok(())
         }
