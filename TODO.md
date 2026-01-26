@@ -54,22 +54,41 @@
 
 **目标**: 现代化用户界面
 
-### 待实现
+### 已完成 ✅
 
-- [ ] 初始化 Tauri + React 项目
-- [ ] 实现拖拽区域（支持拖放 .crypto 文件）
-- [ ] 实现密码输入（支持粘贴）
-- [ ] 实现解密进度显示
-- [ ] 实现输出路径选择
-- [ ] 实现路径记忆（保存上次使用的目录）
-- [ ] 实现批量解密（多文件）
+- [x] 初始化 Tauri + React 项目
+- [x] 基本 UI（文件选择、密码输入、输出目录选择）
+- [x] 调用 release 版本解密（800 MiB/s 性能）
+- [x] 密码验证和文件列表显示
+
+### 待完成
+
+- [ ] **实时进度条** - 当前只显示 0% 和 100%，需要在解密过程中实时更新
+  - 需要在 Rust 解密循环中添加回调机制
+  - 通过 Tauri 事件发送进度到前端
+- [ ] **分别记忆输入文件路径和输出目录路径** - 当前两者使用同一个状态
+- [ ] **拖拽区域** - 支持拖放 .crypto 文件
+- [ ] **批量解密** - 支持多文件同时解密
 
 ### 技术选型
 
 - **前端**: React + TypeScript
-- **UI 框架**: 待定 (考虑 Tailwind CSS / Ant Design)
+- **UI 框架**: 原生 CSS（已实现）
 - **后端**: 复用现有 Rust 解密库
 - **打包**: Tauri (WiX for Windows)
+
+### 运行命令
+
+```bash
+# 开发模式（debug Rust）
+cd gui && npm run tauri dev
+
+# 开发模式（release Rust，推荐）
+cd gui && npm run tauri dev -- --release
+
+# 构建安装包
+cd gui && npm run tauri build
+```
 
 ---
 
@@ -87,7 +106,7 @@
 
 ## Phase 5: 发布
 
-- [ ] Windows 安装包 (MSI/NSIS)
+- [ ] Windows 安装包 (MSI) - 需要手动下载 WiX 工具
 - [ ] 右键菜单集成 "Open with OpenCryptor"
 - [ ] 自动更新支持
 
@@ -111,7 +130,9 @@
 | 密码验证 padding 模式 | ✅ 已修复 | 使用 ccNoPadding (无 padding) |
 | 目录解密后数据不完整 | ✅ 已修复 | CBC 链式解密问题 |
 | 大文件内存占用过高 | ✅ 已澄清 | 4 MB Private Bytes，Working Set 是系统缓存 |
-| 12 个编译警告 | ⚠️ 低优先级 | 未使用的代码，后续清理 |
+| GUI 进度条不实时 | ⚠️ 待修复 | 只显示 0% 和 100%，需要添加回调机制 |
+| 路径记忆混用 | ⚠️ 待修复 | 输入文件和输出目录应分别记忆 |
+| 编译警告 | ⚠️ 低优先级 | 未使用的代码，后续清理 |
 
 ---
 
@@ -135,6 +156,9 @@ cargo run --release -- decrypt <file.crypto> -p <password> -o <output_dir>
 
 # 监控内存占用
 python tools/mem_monitor.py "target\x86_64-pc-windows-msvc\release\open-cryptor.exe decrypt file.crypto -p password -o ./output"
+
+# GUI 开发
+cd gui && npm run tauri dev -- --release
 ```
 
 ---
