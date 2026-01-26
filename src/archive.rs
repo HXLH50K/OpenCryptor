@@ -25,10 +25,8 @@ pub struct FileEntry {
     pub original_size: u64,
     /// 加密后大小
     pub encrypted_size: u64,
-    /// 文件数据在 archive 中的偏移
+    /// 文件数据在 archive 中的偏移 (Local Header Position)
     pub data_offset: u64,
-    /// Session Key Block 偏移
-    pub session_key_offset: u64,
     /// 压缩后大小 (0 = 未压缩)
     pub compressed_size: u64,
 }
@@ -94,11 +92,6 @@ impl ArchiveDecryptor {
         })
     }
     
-    /// 获取 Locator 信息
-    pub fn locator(&self) -> &Locator {
-        &self.locator
-    }
-    
     /// 列出 archive 中的所有文件
     pub fn list_files(&mut self) -> Result<Vec<FileEntry>> {
         // 跳转到 Central Directory
@@ -125,7 +118,7 @@ impl ArchiveDecryptor {
         Ok(entries)
     }
     
-    /// 读取加密的 Central Directory
+    /// 读取加密的 Central Directory (流式解密)
     fn read_encrypted_directory(&mut self) -> Result<Vec<u8>> {
         self.reader.seek(SeekFrom::Start(self.locator.directory_position))?;
         
@@ -147,25 +140,19 @@ impl ArchiveDecryptor {
             SessionKeyBlock::decrypt_without_hmac(&self.master_key, &session_encrypted)?
         };
         
-        // 如果有 HMAC，跳过目录数据之后的 HMAC (在末尾)
-        // 注意: 原版 ENCryptor 中，HMAC 是在解密后计算的，不是在这里跳过
+        // directorySize 是明文大小，需要计算加密后的大小（16字节对齐）
+        let plaintext_size = self.locator.directory_size as usize;
+        let ciphertext_size = ((plaintext_size + 15) / 16) * 16;
         
         // 读取加密的目录数据
-        let dir_data_size = self.locator.directory_size as usize - aligned_size;
-        
-        let mut encrypted_dir = vec![0u8; dir_data_size];
+        let mut encrypted_dir = vec![0u8; ciphertext_size];
         self.reader.read_exact(&mut encrypted_dir)?;
         
         // 解密 (使用无 padding 模式)
-        let mut decrypted = crate::crypto::aes_decrypt_no_padding(&session.session_key, &session.iv, &encrypted_dir)?;
+        let decrypted = crate::crypto::aes_decrypt_no_padding(&session.session_key, &session.iv, &encrypted_dir)?;
         
-        // 去除 PKCS7 padding
-        if !decrypted.is_empty() {
-            let padding_len = decrypted[decrypted.len() - 1] as usize;
-            if padding_len > 0 && padding_len <= 16 && padding_len <= decrypted.len() {
-                decrypted.truncate(decrypted.len() - padding_len);
-            }
-        }
+        // 截取到实际的明文大小（去除 padding）
+        let decrypted = decrypted[..plaintext_size].to_vec();
         
         Ok(decrypted)
     }
@@ -183,7 +170,6 @@ impl ArchiveDecryptor {
             }
             
             if &tag != TAG_DIRECTORY {
-                // 可能到达末尾或遇到其他数据 (如 padding)
                 break;
             }
             
@@ -193,7 +179,6 @@ impl ArchiveDecryptor {
             // 检查是否有足够的数据
             let remaining = data.len() as u64 - cursor.position();
             if record_size > remaining {
-                // 记录大小超出可用数据，可能是数据损坏或格式不兼容
                 break;
             }
             
@@ -216,108 +201,73 @@ impl ArchiveDecryptor {
             original_size: 0,
             encrypted_size: 0,
             data_offset: 0,
-            session_key_offset: 0,
             compressed_size: 0,
         };
         
         let mut cursor = std::io::Cursor::new(data);
         
         while cursor.position() < data.len() as u64 {
-            // 读取字段标签
             let mut tag = [0u8; 4];
             if cursor.read_exact(&mut tag).is_err() {
                 break;
             }
             
-            // 根据标签解析字段
             match &tag {
-                // FTYP - 文件类型
                 b"FTYP" => {
                     let file_type = cursor.read_u8()?;
-                    entry.is_directory = file_type == 0x01; // 0x00 = regular, 0x01 = directory, 0x02 = symlink
+                    entry.is_directory = file_type == 0x01;
                 }
-                // FSIZ - 文件大小
                 b"FSIZ" => {
                     entry.original_size = cursor.read_u64::<LittleEndian>()?;
                 }
-                // FPAT - 文件路径
                 b"FPAT" => {
                     let path_len = cursor.read_u16::<LittleEndian>()? as usize;
                     let mut path_bytes = vec![0u8; path_len];
                     cursor.read_exact(&mut path_bytes)?;
                     entry.name = String::from_utf8(path_bytes)?;
                 }
-                // FLCT - 文件位置 (Local Header Position)
                 b"FLCT" => {
                     entry.data_offset = cursor.read_u64::<LittleEndian>()?;
                 }
-                // FCSZ - 压缩后大小
                 b"FCSZ" => {
                     entry.compressed_size = cursor.read_u64::<LittleEndian>()?;
                 }
-                // FFLG - 文件标志
-                b"FFLG" => {
-                    let _flags = cursor.read_u32::<LittleEndian>()?;
-                }
-                // FPRM - 权限
-                b"FPRM" => {
-                    let _perm = cursor.read_u16::<LittleEndian>()?;
-                }
-                // FOWN - Owner ID
-                b"FOWN" => {
-                    let _owner = cursor.read_u16::<LittleEndian>()?;
-                }
-                // FGRP - Group ID
-                b"FGRP" => {
-                    let _group = cursor.read_u16::<LittleEndian>()?;
-                }
-                // FMDT - 修改时间
-                b"FMDT" => {
-                    let _mtime = cursor.read_u64::<LittleEndian>()?;
-                }
-                // FCDT - 创建时间
-                b"FCDT" => {
-                    let _ctime = cursor.read_u64::<LittleEndian>()?;
-                }
-                // FUTI - UTI
+                b"FFLG" => { let _ = cursor.read_u32::<LittleEndian>()?; }
+                b"FPRM" => { let _ = cursor.read_u16::<LittleEndian>()?; }
+                b"FOWN" => { let _ = cursor.read_u16::<LittleEndian>()?; }
+                b"FGRP" => { let _ = cursor.read_u16::<LittleEndian>()?; }
+                b"FMDT" | b"TDMF" => { let _ = cursor.read_u64::<LittleEndian>()?; }
+                b"FCDT" | b"TCMF" | b"FMCT" | b"TCFM" => { let _ = cursor.read_u64::<LittleEndian>()?; }
                 b"FUTI" => {
                     let uti_len = cursor.read_u16::<LittleEndian>()? as usize;
                     let mut uti_bytes = vec![0u8; uti_len];
                     cursor.read_exact(&mut uti_bytes)?;
                 }
-                // FHMC - HMAC
                 b"FHMC" => {
                     let mut hmac = [0u8; 32];
                     cursor.read_exact(&mut hmac)?;
                 }
-                // FEXA - Extended Attributes
                 b"FEXA" => {
                     let attr_size = cursor.read_u32::<LittleEndian>()? as usize;
                     let mut attr_data = vec![0u8; attr_size];
                     cursor.read_exact(&mut attr_data)?;
                 }
-                // FEXS - Extended Security Options
                 b"FEXS" => {
                     let sec_size = cursor.read_u32::<LittleEndian>()? as usize;
                     let mut sec_data = vec![0u8; sec_size];
                     cursor.read_exact(&mut sec_data)?;
                 }
-                // FLNK - Symlink destination
                 b"FLNK" => {
                     let link_len = cursor.read_u16::<LittleEndian>()? as usize;
                     let mut link_bytes = vec![0u8; link_len];
                     cursor.read_exact(&mut link_bytes)?;
                 }
-                // FPDN - Padding
                 b"FPDN" => {
                     let pad_len = cursor.read_u16::<LittleEndian>()? as usize;
                     let mut pad_bytes = vec![0u8; pad_len];
                     cursor.read_exact(&mut pad_bytes)?;
                 }
-                _ => {
-                    // 未知标签，跳过
-                    break;
-                }
+                _ => break,
             }
         }
         
@@ -341,8 +291,13 @@ impl ArchiveDecryptor {
     }
     
     /// 解密单个文件到指定路径
+    ///
+    /// 文件结构 (当 encryptFiles = YES):
+    /// [Session Key Block (加密, 用Master Key)] + [Local Header + File Data (加密, 用Session Key)]
     pub fn extract_file(&mut self, entry: &FileEntry, output_dir: &Path) -> Result<PathBuf> {
-        let output_path = output_dir.join(&entry.name);
+        // 处理路径：去掉开头的 /
+        let clean_name = entry.name.trim_start_matches('/');
+        let output_path = output_dir.join(clean_name);
         
         if entry.is_directory {
             std::fs::create_dir_all(&output_path)?;
@@ -354,18 +309,36 @@ impl ArchiveDecryptor {
             std::fs::create_dir_all(parent)?;
         }
         
-        // 跳转到文件数据位置
+        // 跳转到文件位置
         self.reader.seek(SeekFrom::Start(entry.data_offset))?;
         
+        if self.locator.encrypt_files() {
+            // 加密模式：Session Key Block + 加密的 Local Header + 加密的文件数据
+            self.extract_encrypted_file(entry, &output_path)?;
+        } else {
+            // 非加密模式：Local Header + 文件数据
+            self.extract_plain_file(entry, &output_path)?;
+        }
+        
+        Ok(output_path)
+    }
+    
+    /// 解密加密文件
+    ///
+    /// 原版 ENCryptor 使用流式 CBC 解密：
+    /// Session Key Block 用 Master Key 单独解密
+    /// 然后 Local Header + File Data 作为一个连续的流用 Session Key 解密
+    fn extract_encrypted_file(&mut self, entry: &FileEntry, output_path: &Path) -> Result<()> {
         // 计算 Session Key Block 大小
         let has_hmac = self.locator.hmac_files();
         let session_block_size = if has_hmac {
-            16 + 16 + self.master_key.len() // HMAC Key + IV + Session Key
+            16 + 16 + self.master_key.len()
         } else {
-            16 + self.master_key.len() // IV + Session Key
+            16 + self.master_key.len()
         };
         let aligned_size = ((session_block_size + 15) / 16) * 16;
         
+        // 读取并解密 Session Key Block
         let mut session_encrypted = vec![0u8; aligned_size];
         self.reader.read_exact(&mut session_encrypted)?;
         
@@ -375,43 +348,91 @@ impl ArchiveDecryptor {
             SessionKeyBlock::decrypt_without_hmac(&self.master_key, &session_encrypted)?
         };
         
-        // 读取加密数据 (不包含 Session Key Block)
-        let data_size = entry.encrypted_size as usize - aligned_size;
+        // 读取所有加密数据（Local Header + File Data）作为一个连续的流
+        // 先读取 16 字节获取 Local Header 大小
+        let mut first_block_encrypted = vec![0u8; 16];
+        self.reader.read_exact(&mut first_block_encrypted)?;
         
-        let mut encrypted_data = vec![0u8; data_size];
-        self.reader.read_exact(&mut encrypted_data)?;
+        // 解密第一个块获取 Local Header 信息
+        let first_block = crate::crypto::aes_decrypt_no_padding(&session.session_key, &session.iv, &first_block_encrypted)?;
         
-        // 解密 (使用无 padding 模式)
-        let decrypted = crate::crypto::aes_decrypt_no_padding(&session.session_key, &session.iv, &encrypted_data)?;
+        let tag = &first_block[0..4];
+        if tag != TAG_LOCAL_FILE {
+            return Err(CryptoError::InvalidFormat(format!("Expected HDLC tag, got {:?}", tag)));
+        }
         
-        // 去除 padding (原版使用 PKCS7 padding)
-        let decrypted = if !decrypted.is_empty() {
-            let padding_len = decrypted[decrypted.len() - 1] as usize;
-            if padding_len > 0 && padding_len <= 16 && padding_len <= decrypted.len() {
-                decrypted[..decrypted.len() - padding_len].to_vec()
-            } else {
-                decrypted
-            }
+        let local_header_size = u32::from_le_bytes([first_block[4], first_block[5], first_block[6], first_block[7]]) as usize;
+        
+        // 计算 Local Header 对齐后的总大小 (tag + size + data)
+        let total_header_with_tag = 8 + local_header_size;
+        let total_header_aligned = ((total_header_with_tag + 15) / 16) * 16;
+        
+        // 文件数据大小
+        let data_size = if entry.compressed_size > 0 {
+            entry.compressed_size as usize
         } else {
-            decrypted
+            entry.original_size as usize
         };
+        let encrypted_data_size = ((data_size + 15) / 16) * 16;
         
-        // 解压缩 (如果需要)
-        let final_data = if self.locator.compress_files() && entry.compressed_size > 0 {
-            let mut decoder = ZlibDecoder::new(&decrypted[..]);
+        // 读取剩余的加密数据 (Local Header 剩余部分 + File Data)
+        let remaining_header_size = total_header_aligned - 16; // 已读取 16 字节
+        let total_remaining = remaining_header_size + encrypted_data_size;
+        
+        let mut remaining_encrypted = vec![0u8; total_remaining];
+        self.reader.read_exact(&mut remaining_encrypted)?;
+        
+        // CBC 模式下，下一个块的 IV 是上一个密文块
+        // first_block_encrypted 的最后 16 字节是下一个块的 IV
+        let next_iv: [u8; 16] = first_block_encrypted[first_block_encrypted.len()-16..].try_into().unwrap();
+        
+        // 解密剩余数据
+        let remaining_decrypted = crate::crypto::aes_decrypt_no_padding(&session.session_key, &next_iv, &remaining_encrypted)?;
+        
+        // 跳过 Local Header 剩余部分，提取文件数据
+        let file_data_start = remaining_header_size;
+        let file_data = &remaining_decrypted[file_data_start..file_data_start + data_size];
+        
+        // 解压缩
+        let final_data = if entry.compressed_size > 0 {
+            let mut decoder = ZlibDecoder::new(file_data);
             let mut decompressed = Vec::new();
             decoder.read_to_end(&mut decompressed)
                 .map_err(|e| CryptoError::DecompressionFailed(e.to_string()))?;
             decompressed
         } else {
-            decrypted
+            file_data.to_vec()
         };
         
         // 写入文件
-        let mut output_file = File::create(&output_path)?;
+        let mut output_file = File::create(output_path)?;
         output_file.write_all(&final_data)?;
         
-        Ok(output_path)
+        Ok(())
+    }
+    
+    /// 提取非加密文件
+    fn extract_plain_file(&mut self, entry: &FileEntry, output_path: &Path) -> Result<()> {
+        // 读取 Local Header
+        let mut tag = [0u8; 4];
+        self.reader.read_exact(&mut tag)?;
+        if &tag != TAG_LOCAL_FILE {
+            return Err(CryptoError::InvalidFormat("Expected HDLC tag".to_string()));
+        }
+        
+        let local_header_size = self.reader.read_u32::<LittleEndian>()? as usize;
+        self.reader.seek(SeekFrom::Current(local_header_size as i64))?;
+        
+        // 读取文件数据
+        let data_size = entry.original_size as usize;
+        let mut data = vec![0u8; data_size];
+        self.reader.read_exact(&mut data)?;
+        
+        // 写入文件
+        let mut output_file = File::create(output_path)?;
+        output_file.write_all(&data)?;
+        
+        Ok(())
     }
     
     /// 解密所有文件到指定目录
