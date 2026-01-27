@@ -1,10 +1,11 @@
 //! 加密模块
-//! 
+//!
 //! 包含 PBKDF2 密钥派生、AES-CBC 加解密、HMAC 验证
 
-use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
-use hmac::Hmac;
+use aes::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
+use hmac::{Hmac, Mac};
 use pbkdf2::pbkdf2_hmac;
+use rand::Rng;
 use sha2::Sha256;
 
 use crate::constants::*;
@@ -13,6 +14,9 @@ use crate::error::{CryptoError, Result};
 type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
 type Aes192CbcDec = cbc::Decryptor<aes::Aes192>;
 type Aes256CbcDec = cbc::Decryptor<aes::Aes256>;
+type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
+type Aes192CbcEnc = cbc::Encryptor<aes::Aes192>;
+type Aes256CbcEnc = cbc::Encryptor<aes::Aes256>;
 type HmacSha256 = Hmac<Sha256>;
 
 /// 使用 PBKDF2-HMAC-SHA256 派生 Master Key
@@ -243,14 +247,222 @@ impl SessionKeyBlock {
 
 /// 使用 HMAC-SHA256 验证数据完整性
 pub fn verify_hmac(key: &[u8], data: &[u8], expected_hmac: &[u8]) -> Result<bool> {
-    use hmac::Mac;
-    
     let mut mac = HmacSha256::new_from_slice(key)
         .map_err(|e| CryptoError::InvalidFormat(e.to_string()))?;
     
     mac.update(data);
     
     Ok(mac.verify_slice(expected_hmac).is_ok())
+}
+
+/// 计算 HMAC-SHA256
+pub fn compute_hmac(key: &[u8], data: &[u8]) -> Result<[u8; 32]> {
+    let mut mac = HmacSha256::new_from_slice(key)
+        .map_err(|e| CryptoError::InvalidFormat(e.to_string()))?;
+    
+    mac.update(data);
+    
+    let result = mac.finalize();
+    let mut output = [0u8; 32];
+    output.copy_from_slice(&result.into_bytes());
+    Ok(output)
+}
+
+/// 生成随机 Salt
+pub fn generate_salt() -> [u8; 16] {
+    rand::thread_rng().gen()
+}
+
+/// 生成随机 IV
+pub fn generate_iv() -> [u8; 16] {
+    rand::thread_rng().gen()
+}
+
+/// 使用 AES-CBC 加密数据 (带 PKCS7 padding)
+pub fn aes_encrypt(key: &[u8], iv: &[u8; 16], plaintext: &[u8]) -> Result<Vec<u8>> {
+    use aes::cipher::block_padding::Pkcs7;
+    
+    // 计算需要的缓冲区大小 (包含 padding)
+    let block_size = 16;
+    let padded_len = ((plaintext.len() / block_size) + 1) * block_size;
+    let mut buffer = vec![0u8; padded_len];
+    buffer[..plaintext.len()].copy_from_slice(plaintext);
+    
+    match key.len() {
+        16 => {
+            let encryptor = Aes128CbcEnc::new_from_slices(key, iv)
+                .map_err(|e| CryptoError::InvalidFormat(e.to_string()))?;
+            let result = encryptor
+                .encrypt_padded_mut::<Pkcs7>(&mut buffer, plaintext.len())
+                .map_err(|_| CryptoError::Other("Encryption failed".to_string()))?;
+            Ok(result.to_vec())
+        }
+        24 => {
+            let encryptor = Aes192CbcEnc::new_from_slices(key, iv)
+                .map_err(|e| CryptoError::InvalidFormat(e.to_string()))?;
+            let result = encryptor
+                .encrypt_padded_mut::<Pkcs7>(&mut buffer, plaintext.len())
+                .map_err(|_| CryptoError::Other("Encryption failed".to_string()))?;
+            Ok(result.to_vec())
+        }
+        32 => {
+            let encryptor = Aes256CbcEnc::new_from_slices(key, iv)
+                .map_err(|e| CryptoError::InvalidFormat(e.to_string()))?;
+            let result = encryptor
+                .encrypt_padded_mut::<Pkcs7>(&mut buffer, plaintext.len())
+                .map_err(|_| CryptoError::Other("Encryption failed".to_string()))?;
+            Ok(result.to_vec())
+        }
+        len => Err(CryptoError::UnsupportedKeyLength(len as u8)),
+    }
+}
+
+/// 使用 AES-CBC 加密数据 (无 padding，要求数据长度是 16 的倍数)
+pub fn aes_encrypt_no_padding(key: &[u8], iv: &[u8; 16], plaintext: &[u8]) -> Result<Vec<u8>> {
+    use aes::cipher::block_padding::NoPadding;
+    
+    if plaintext.len() % 16 != 0 {
+        return Err(CryptoError::InvalidFormat(
+            "Plaintext length must be multiple of 16".to_string()
+        ));
+    }
+    
+    let mut buffer = plaintext.to_vec();
+    
+    match key.len() {
+        16 => {
+            let encryptor = Aes128CbcEnc::new_from_slices(key, iv)
+                .map_err(|e| CryptoError::InvalidFormat(e.to_string()))?;
+            encryptor
+                .encrypt_padded_mut::<NoPadding>(&mut buffer, plaintext.len())
+                .map_err(|_| CryptoError::Other("Encryption failed".to_string()))?;
+        }
+        24 => {
+            let encryptor = Aes192CbcEnc::new_from_slices(key, iv)
+                .map_err(|e| CryptoError::InvalidFormat(e.to_string()))?;
+            encryptor
+                .encrypt_padded_mut::<NoPadding>(&mut buffer, plaintext.len())
+                .map_err(|_| CryptoError::Other("Encryption failed".to_string()))?;
+        }
+        32 => {
+            let encryptor = Aes256CbcEnc::new_from_slices(key, iv)
+                .map_err(|e| CryptoError::InvalidFormat(e.to_string()))?;
+            encryptor
+                .encrypt_padded_mut::<NoPadding>(&mut buffer, plaintext.len())
+                .map_err(|_| CryptoError::Other("Encryption failed".to_string()))?;
+        }
+        len => return Err(CryptoError::UnsupportedKeyLength(len as u8)),
+    }
+    
+    Ok(buffer)
+}
+
+/// 使用 AES-CBC 加密数据 (Zero IV, 无 padding)
+pub fn aes_encrypt_zero_iv_no_padding(key: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
+    let iv = [0u8; 16];
+    aes_encrypt_no_padding(key, &iv, plaintext)
+}
+
+impl SessionKeyBlock {
+    /// 生成新的 Session Key Block (用于加密)
+    pub fn generate(key_size: usize, use_hmac: bool) -> Self {
+        let mut rng = rand::thread_rng();
+        
+        let hmac_key: [u8; 16] = if use_hmac {
+            rng.gen()
+        } else {
+            [0u8; 16]
+        };
+        
+        let iv: [u8; 16] = rng.gen();
+        let mut session_key = vec![0u8; key_size];
+        rng.fill(&mut session_key[..]);
+        
+        Self {
+            hmac_key,
+            iv,
+            session_key,
+        }
+    }
+    
+    /// 加密 Session Key Block
+    pub fn encrypt(&self, master_key: &[u8], use_hmac: bool) -> Result<Vec<u8>> {
+        // 构建明文块: [HMAC Key (16)] + [IV (16)] + [Session Key]
+        let mut plaintext = Vec::new();
+        
+        if use_hmac {
+            plaintext.extend_from_slice(&self.hmac_key);
+        }
+        plaintext.extend_from_slice(&self.iv);
+        plaintext.extend_from_slice(&self.session_key);
+        
+        // Pad to 16-byte boundary
+        let padding_needed = (16 - (plaintext.len() % 16)) % 16;
+        if padding_needed > 0 {
+            plaintext.resize(plaintext.len() + padding_needed, 0);
+        }
+        
+        // 使用 Zero IV 加密
+        aes_encrypt_zero_iv_no_padding(master_key, &plaintext)
+    }
+}
+
+/// 生成密码验证字段
+///
+/// 返回 (encrypted_reserved1, encrypted_reserved2)
+/// 解密后验证: (r1 ^ r2) == PASSWORD_CHECK_MAGIC
+pub fn generate_password_check_fields(master_key: &[u8], encrypt_directory: bool) -> Result<(u64, u64, u64, u64)> {
+    let mut rng = rand::thread_rng();
+    let seed: u64 = rng.gen();
+    let reserved1 = PASSWORD_CHECK_MAGIC ^ seed;
+    let reserved2 = seed;
+    
+    if encrypt_directory {
+        // 占位符：加密时目录位置和大小需要后续填入
+        // 这里返回未加密的值，实际写入时需要加密
+        Ok((0, 0, reserved1, reserved2))
+    } else {
+        // 只加密 reserved1 和 reserved2
+        let mut plaintext = [0u8; 16];
+        plaintext[0..8].copy_from_slice(&reserved1.to_le_bytes());
+        plaintext[8..16].copy_from_slice(&reserved2.to_le_bytes());
+        
+        let encrypted = aes_encrypt_zero_iv_no_padding(master_key, &plaintext)?;
+        
+        let enc_r1 = u64::from_le_bytes(encrypted[0..8].try_into().unwrap());
+        let enc_r2 = u64::from_le_bytes(encrypted[8..16].try_into().unwrap());
+        
+        Ok((0, 0, enc_r1, enc_r2))
+    }
+}
+
+/// 加密目录位置信息和密码验证字段
+///
+/// 加密 32 字节: [dir_pos, dir_size, reserved1, reserved2]
+pub fn encrypt_directory_location(
+    master_key: &[u8],
+    dir_pos: u64,
+    dir_size: u64,
+) -> Result<(u64, u64, u64, u64)> {
+    let mut rng = rand::thread_rng();
+    let seed: u64 = rng.gen();
+    let reserved1 = PASSWORD_CHECK_MAGIC ^ seed;
+    let reserved2 = seed;
+    
+    let mut plaintext = [0u8; 32];
+    plaintext[0..8].copy_from_slice(&dir_pos.to_le_bytes());
+    plaintext[8..16].copy_from_slice(&dir_size.to_le_bytes());
+    plaintext[16..24].copy_from_slice(&reserved1.to_le_bytes());
+    plaintext[24..32].copy_from_slice(&reserved2.to_le_bytes());
+    
+    let encrypted = aes_encrypt_zero_iv_no_padding(master_key, &plaintext)?;
+    
+    let enc_pos = u64::from_le_bytes(encrypted[0..8].try_into().unwrap());
+    let enc_size = u64::from_le_bytes(encrypted[8..16].try_into().unwrap());
+    let enc_r1 = u64::from_le_bytes(encrypted[16..24].try_into().unwrap());
+    let enc_r2 = u64::from_le_bytes(encrypted[24..32].try_into().unwrap());
+    
+    Ok((enc_pos, enc_size, enc_r1, enc_r2))
 }
 
 #[cfg(test)]

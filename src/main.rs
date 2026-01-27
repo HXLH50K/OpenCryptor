@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand, ValueEnum};
 use glob::glob;
 
-use open_cryptor::{read_hint, ArchiveDecryptor, CryptoError, Result};
+use open_cryptor::{read_hint, ArchiveDecryptor, CryptoError, EncryptOptions, encrypt_path, Result};
 
 // ============================================================================
 // 退出码定义
@@ -476,35 +476,86 @@ fn cmd_decrypt(
 
 /// encrypt 命令
 fn cmd_encrypt(
-    _input: &PathBuf,
-    _output: &PathBuf,
+    input: &PathBuf,
+    output: &PathBuf,
     password: Option<String>,
     password_file: Option<PathBuf>,
     algorithm: Algorithm,
-    _hint: Option<String>,
-    _compress: bool,
-    _delete: bool,
+    hint: Option<String>,
+    compress: bool,
+    delete: bool,
     quiet: bool,
 ) -> Result<u8> {
+    // 检查输入路径是否存在
+    if !input.exists() {
+        return Err(CryptoError::Other(format!(
+            "输入路径不存在: {}",
+            input.display()
+        )));
+    }
+
+    // 检查输出路径是否已存在
+    if output.exists() {
+        return Err(CryptoError::Other(format!(
+            "输出文件已存在: {}",
+            output.display()
+        )));
+    }
+
     // 获取密码（加密时需要输入两次确认）
-    let _pwd = get_password(password.clone(), password_file.clone(), "密码: ")?;
+    let pwd = get_password(password.clone(), password_file.clone(), "密码: ")?;
 
     // 如果是交互式输入，需要确认密码
     if password.is_none() && password_file.is_none() {
         let confirm = get_password(None, None, "确认密码: ")?;
-        if _pwd != confirm {
+        if pwd != confirm {
             return Err(CryptoError::Other("密码不匹配".to_string()));
         }
     }
 
+    // 构建加密选项
+    let key_bits = match algorithm {
+        Algorithm::Aes128 => 128,
+        Algorithm::Aes192 => 192,
+        Algorithm::Aes256 => 256,
+    };
+
+    let options = EncryptOptions {
+        key_bits,
+        hint: hint.unwrap_or_default(),
+        compress,
+        use_hmac: true,
+    };
+
     if !quiet {
-        println!("加密算法: {}", algorithm);
+        println!("输入: {}", input.display());
+        println!("输出: {}", output.display());
+        println!("算法: {}", algorithm);
+        println!("压缩: {}", if compress { "是" } else { "否" });
+        println!();
     }
 
-    // TODO: 实现加密功能
-    Err(CryptoError::Other(
-        "encrypt 命令暂未实现，请参考 ENCryptor 实现加密功能".to_string(),
-    ))
+    // 执行加密
+    let result = encrypt_path(input, output, &pwd, options, !quiet)?;
+
+    if !quiet {
+        println!("\n✅ 加密完成!");
+        println!("输出文件: {}", result.display());
+    }
+
+    // 删除原文件/目录
+    if delete {
+        if input.is_dir() {
+            std::fs::remove_dir_all(input)?;
+        } else {
+            std::fs::remove_file(input)?;
+        }
+        if !quiet {
+            println!("🗑️  已删除原文件: {}", input.display());
+        }
+    }
+
+    Ok(EXIT_SUCCESS)
 }
 
 /// hint 命令

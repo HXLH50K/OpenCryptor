@@ -38,3 +38,6 @@ result.txt
 *.p12
 
 /output/
+
+*.7z
+*.zip
