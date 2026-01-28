@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -25,6 +26,9 @@ pub enum CryptoError {
 
     #[error("Decompression failed: {0}")]
     DecompressionFailed(String),
+    
+    #[error("File already exists: {0}")]
+    FileExists(PathBuf),
 
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),

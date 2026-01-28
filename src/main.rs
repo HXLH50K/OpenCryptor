@@ -279,6 +279,7 @@ fn error_to_exit_code(e: &CryptoError) -> u8 {
         CryptoError::HmacVerificationFailed => EXIT_DECRYPT_FAILED,
         CryptoError::Utf8(_) => EXIT_GENERAL_ERROR,
         CryptoError::Other(_) => EXIT_GENERAL_ERROR,
+        CryptoError::FileExists(_) => EXIT_GENERAL_ERROR,
     }
 }
 
@@ -403,8 +404,8 @@ fn cmd_decrypt(
     password_file: Option<PathBuf>,
     output: Option<PathBuf>,
     delete: bool,
-    _overwrite: bool,
-    _skip: bool,
+    overwrite: bool,
+    skip: bool,
     continue_on_error: bool,
     quiet: bool,
 ) -> Result<u8> {
@@ -460,7 +461,7 @@ fn cmd_decrypt(
                 println!("输出目录: {}\n", output_dir.display());
             }
 
-            let extracted = decryptor.extract_all_with_progress(&output_dir, !quiet)?;
+            let extracted = decryptor.extract_all_with_options(&output_dir, !quiet, overwrite, skip)?;
 
             if !quiet {
                 println!("\n✅ 解密完成! 共 {} 个文件", extracted.len());

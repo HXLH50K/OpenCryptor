@@ -546,19 +546,52 @@ impl ArchiveDecryptor {
     
     /// 解密所有文件到指定目录
     pub fn extract_all(&mut self, output_dir: &Path) -> Result<Vec<PathBuf>> {
-        self.extract_all_with_progress(output_dir, false)
+        self.extract_all_with_options(output_dir, false, false, false)
     }
     
     /// 解密所有文件到指定目录（带进度显示）
     pub fn extract_all_with_progress(&mut self, output_dir: &Path, show_progress: bool) -> Result<Vec<PathBuf>> {
+        self.extract_all_with_options(output_dir, show_progress, false, false)
+    }
+    
+    /// 解密所有文件到指定目录（带选项）
+    ///
+    /// # 参数
+    /// - `output_dir`: 输出目录
+    /// - `show_progress`: 是否显示进度条
+    /// - `overwrite`: 覆盖已存在的文件
+    /// - `skip`: 跳过已存在的文件（优先于 overwrite）
+    pub fn extract_all_with_options(
+        &mut self,
+        output_dir: &Path,
+        show_progress: bool,
+        overwrite: bool,
+        skip: bool,
+    ) -> Result<Vec<PathBuf>> {
         let entries = self.list_files()?;
         let mut extracted = Vec::new();
         
         for entry in &entries {
+            // 计算输出路径
+            let clean_name = entry.name.trim_start_matches('/');
+            let output_path = output_dir.join(clean_name);
+            
+            // 检查文件是否存在（目录不检查）
+            if !entry.is_directory && output_path.exists() {
+                if skip {
+                    // 跳过已存在的文件
+                    continue;
+                } else if !overwrite {
+                    // 既不跳过也不覆盖，返回错误
+                    return Err(crate::error::CryptoError::FileExists(output_path.clone()));
+                }
+                // overwrite = true 时继续执行，会覆盖文件
+            }
+            
             let path = self.extract_file_with_progress(entry, output_dir, show_progress)?;
             extracted.push(path);
         }
-        
+
         Ok(extracted)
     }
     
