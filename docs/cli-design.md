@@ -1,12 +1,33 @@
 # OpenCryptor CLI 设计文档
 
-> **版本**: 2.1
-> **日期**: 2026-01-27
+> **版本**: 2.2
+> **日期**: 2026-01-28
 > **状态**: ✅ 已实现
 
 ---
 
 ## 1. 背景
+
+OpenCryptor 是一个兼容 MacPaw Encrypto `.crypto` 文件格式的跨平台加密解密工具。
+
+### 1.1 文件格式
+
+| 格式 | 扩展名 | 说明 |
+|------|--------|------|
+| **Encrypto 格式** | `.crypto` | MacPaw Encrypto 生成的加密文件 |
+| **OpenCryptor 格式** | `.ocrypto` | OpenCryptor 加密生成的文件 |
+
+### 1.2 兼容性
+
+| 操作 | 支持 |
+|------|------|
+| **Encrypto → OpenCryptor 解密** | ✅ 完全支持 |
+| **OpenCryptor → OpenCryptor 解密** | ✅ 完全支持 |
+| **OpenCryptor → Encrypto 解密** | ❌ 不支持 |
+
+> **注意**: 使用 OpenCryptor 加密的 `.ocrypto` 文件无法用 MacPaw Encrypto 解密。这是单向兼容设计。
+
+### 1.3 历史问题
 
 当前 CLI 已实现基本功能（info、decrypt、list、verify），但存在以下不足：
 
@@ -56,7 +77,7 @@ open-cryptor <COMMAND> [OPTIONS]
 |------|------|------|
 | 单个文件 | `-i secret.crypto` | 解密单个文件 |
 | 通配符 | `-i "*.crypto"` | 当前目录所有 .crypto 文件 |
-| 文件夹 | `-i ./dir1/` | 等价于`-i "./dir1/*.crypto"`
+| **目录** | `-i ./dir1/` 或 `-i ./dir1` | **自动读取目录中所有 `.crypto` 和 `.ocrypto` 文件** |
 | 递归通配符 | `-i "**/*.crypto"` | 递归所有子目录 |
 | 目录通配符 | `-i "./dir1/dir2/**/*.crypto"` | 指定目录下递归 |
 
@@ -64,7 +85,8 @@ open-cryptor <COMMAND> [OPTIONS]
 - 使用通配符时建议用引号包裹，避免 Shell 提前展开
 - 程序内部使用 `glob` 库解析通配符
 - 如果不使用引号，Shell 会展开通配符，程序接收到的是多个文件路径
-- -i 接受.crypto文件或者无后缀文件(文件夹模式不适用)作为输入, 如果输入文件是无后缀的, 将此文件等价于先将此文件重命名为.crypto再处理
+- **目录模式自动匹配两种扩展名**: 指定目录时（如 `-i test/`），自动查找所有 `.crypto` 和 `.ocrypto` 文件
+- -i 接受 `.crypto` 或 `.ocrypto` 文件作为输入
 - 如果 -i 接受多个文件, 此时会对所有文件应用-p 接受的密码, 也就是说不支持一条命令解压多个密码不同的文件
 
 ### 3.4 子命令
@@ -129,7 +151,7 @@ open-cryptor encrypt -i <PATH> -o <OUTPUT> -p <PASSWORD> [OPTIONS]
 | 选项 | 短选项 | 说明 | 默认值 |
 |------|--------|------|--------|
 | `--input <PATH>` | `-i` | 输入文件或文件夹（**单个路径，不支持通配符**） | **必需** |
-| `--output <FILE>` | `-o`, `-O` | 输出的 .crypto 文件路径 | **必需** |
+| `--output <FILE>` | `-o`, `-O` | 输出的 `.ocrypto` 文件路径 | **必需** |
 | `--password <PWD>` | `-p` | 密码 | - |
 | `--password-file <FILE>` | `-P` | 从文件读取密码 | 预留，暂不实现 |
 | `--algorithm <ALG>` | `-a` | 加密算法：`aes128`/`aes192`/`aes256` | `aes128` |
@@ -141,59 +163,58 @@ open-cryptor encrypt -i <PATH> -o <OUTPUT> -p <PASSWORD> [OPTIONS]
 
 **加密算法选项**:
 
-| 值 | 说明 | 兼容性 |
-|----|------|--------|
-| `aes128` | AES-128-CBC（128 位密钥） | ✅ MacPaw Encrypto 默认 |
-| `aes192` | AES-192-CBC（192 位密钥） | ✅ 兼容 |
-| `aes256` | AES-256-CBC（256 位密钥） | ✅ 兼容 |
+| 值 | 说明 | 备注 |
+|----|------|------|
+| `aes128` | AES-128-CBC（128 位密钥） | 默认选项 |
+| `aes192` | AES-192-CBC（192 位密钥） | - |
+| `aes256` | AES-256-CBC（256 位密钥） | - |
 
-**注意**: 默认使用 `aes128` 以保持与 MacPaw Encrypto 的最佳兼容性。Encrypto 默认也是 AES-128。
+> **重要**: OpenCryptor 加密生成的 `.ocrypto` 文件**无法**被 MacPaw Encrypto 解密。这是单向兼容设计。
 
 **输入模式**:
 
 | 输入类型 | 示例 | 输出 |
 |----------|------|------|
 | 单个文件 | `-i report.pdf` | 加密单个文件 |
-| 文件夹 | `-i ./Documents/` | 将整个文件夹打包加密为单个 .crypto 文件 |
+| 文件夹 | `-i ./Documents/` | 将整个文件夹打包加密为单个 `.ocrypto` 文件 |
 
 **为什么不支持通配符?**
 
 加密操作与解密不同：
-- **解密**: 多个 `.crypto` 文件 → 多个输出目录（可批量）
-- **加密**: 多个文件 → **一个** `.crypto` 文件（归档）
+- **解密**: 多个 `.crypto/.ocrypto` 文件 → 多个输出目录（可批量）
+- **加密**: 多个文件 → **一个** `.ocrypto` 文件（归档）
 
-如果需要批量加密多个独立文件为多个 `.crypto` 文件，应使用脚本循环调用。
+如果需要批量加密多个独立文件为多个 `.ocrypto` 文件，应使用脚本循环调用。
 
 **示例**:
 
 ```bash
-# 加密单个文件（默认 AES-128，兼容 Encrypto）
-open-cryptor encrypt -i report.pdf -o report.crypto -p mypass
+# 加密单个文件
+open-cryptor encrypt -i report.pdf -o report.ocrypto -p mypass
 
 # 使用 AES-256 加密
-open-cryptor encrypt -i report.pdf -o report.crypto -p mypass -a aes256
+open-cryptor encrypt -i report.pdf -o report.ocrypto -p mypass -a aes256
 
 # 加密文件夹
-open-cryptor encrypt -i ./Documents/ -o docs.crypto -p mypass
+open-cryptor encrypt -i ./Documents/ -o docs.ocrypto -p mypass
 
 # 带密码提示和压缩
-open-cryptor encrypt -i data.xlsx -o data.crypto -p secret -H "公司名称" --compress
+open-cryptor encrypt -i data.xlsx -o data.ocrypto -p secret -H "公司名称" --compress
 
 # 使用 AES-256 + 压缩 + 提示
-open-cryptor encrypt -i sensitive.doc -o sensitive.crypto -p pass -a aes256 -z -H "银行密码"
+open-cryptor encrypt -i sensitive.doc -o sensitive.ocrypto -p pass -a aes256 -z -H "银行密码"
 
 # 加密后删除原文件
-open-cryptor encrypt -i sensitive.doc -o sensitive.crypto -p pass --delete
+open-cryptor encrypt -i sensitive.doc -o sensitive.ocrypto -p pass --delete
 
 # 交互式输入密码
-open-cryptor encrypt -i ./project/ -o project.crypto
+open-cryptor encrypt -i ./project/ -o project.ocrypto
 ```
 
-**输出文件命名**:
+**输出文件命名建议**:
 
-如果 `-o` 未指定扩展名，自动添加 `.crypto`：
-- `-o report` → `report.crypto`
-- `-o report.crypto` → `report.crypto`
+推荐使用 `.ocrypto` 扩展名以区分 OpenCryptor 加密的文件：
+- `-o report.ocrypto` → `report.ocrypto`
 
 #### 3.4.3 `hint` - 读取密码提示
 

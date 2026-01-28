@@ -1,6 +1,7 @@
 //! OpenCryptor CLI
 //!
 //! 兼容 MacPaw Encrypto .crypto 文件格式的加密解密工具
+//! 加密输出使用 .ocrypto 扩展名
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -69,9 +70,10 @@ impl std::fmt::Display for Algorithm {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// 解密 .crypto 文件
+    /// 解密 .crypto 或 .ocrypto 文件
     Decrypt {
-        /// 输入文件 (支持 glob 模式，如 "*.crypto")
+        /// 输入文件或目录 (支持 glob 模式，如 "*.crypto")
+        /// 如果指定目录，自动读取所有 .crypto 和 .ocrypto 文件
         #[arg(short, long, required = true)]
         input: String,
 
@@ -110,7 +112,7 @@ enum Commands {
         #[arg(short, long, required = true)]
         input: PathBuf,
 
-        /// 输出的 .crypto 文件路径
+        /// 输出的 .ocrypto 文件路径
         #[arg(short, long, visible_alias = "O", required = true)]
         output: PathBuf,
 
@@ -150,14 +152,14 @@ enum Commands {
         output: Option<PathBuf>,
     },
 
-    /// 查看 .crypto 文件信息 (无需密码)
+    /// 查看 .crypto/.ocrypto 文件信息 (无需密码)
     Info {
         /// 输入文件 (支持 glob 模式)
         #[arg(short, long, required = true)]
         input: String,
     },
 
-    /// 列出 .crypto 文件中的内容
+    /// 列出 .crypto/.ocrypto 文件中的内容
     List {
         /// 输入文件
         #[arg(short, long, required = true)]
@@ -282,10 +284,36 @@ fn error_to_exit_code(e: &CryptoError) -> u8 {
 
 /// 展开 glob 模式
 fn expand_input_pattern(pattern: &str) -> Result<Vec<PathBuf>> {
-    // 检查是否是目录（以 / 或 \ 结尾）
-    if pattern.ends_with('/') || pattern.ends_with('\\') {
-        let dir_pattern = format!("{}*.crypto", pattern);
-        return expand_input_pattern(&dir_pattern);
+    // 检查是否是目录（以 / 或 \ 结尾，或是一个存在的目录）
+    let path = PathBuf::from(pattern);
+    if pattern.ends_with('/') || pattern.ends_with('\\') || (path.exists() && path.is_dir()) {
+        // 目录模式：读取所有 .crypto 和 .ocrypto 文件
+        let dir_path = if pattern.ends_with('/') || pattern.ends_with('\\') {
+            pattern.to_string()
+        } else {
+            format!("{}/", pattern)
+        };
+        
+        let mut all_paths = Vec::new();
+        
+        // 查找 .crypto 文件
+        if let Ok(crypto_paths) = glob(&format!("{}*.crypto", dir_path)) {
+            all_paths.extend(crypto_paths.filter_map(|r| r.ok()).filter(|p| p.is_file()));
+        }
+        
+        // 查找 .ocrypto 文件
+        if let Ok(ocrypto_paths) = glob(&format!("{}*.ocrypto", dir_path)) {
+            all_paths.extend(ocrypto_paths.filter_map(|r| r.ok()).filter(|p| p.is_file()));
+        }
+        
+        if all_paths.is_empty() {
+            return Err(CryptoError::Other(format!(
+                "目录中没有 .crypto 或 .ocrypto 文件: {}",
+                pattern
+            )));
+        }
+        
+        return Ok(all_paths);
     }
 
     let paths: Vec<PathBuf> = glob(pattern)
@@ -415,7 +443,7 @@ fn cmd_decrypt(
             } else if file_count <= 1 {
                 base_output_dir.clone()
             } else {
-                // 使用原文件名（不含 .crypto 扩展名）作为输出目录
+                // 使用原文件名（不含 .crypto/.ocrypto 扩展名）作为输出目录
                 let stem = file
                     .file_stem()
                     .and_then(|s| s.to_str())

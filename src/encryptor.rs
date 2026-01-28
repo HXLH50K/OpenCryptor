@@ -99,13 +99,13 @@ impl ArchiveEncryptor {
     }
 
     /// 添加文件到归档
-    pub fn add_file<P: AsRef<Path>>(&mut self, path: P, archive_name: &str) -> Result<()> {
+    pub fn add_file<P: AsRef<Path>>(&mut self, path: P, archive_name: &str, show_progress: bool) -> Result<()> {
         let path = path.as_ref();
 
         if path.is_dir() {
             self.add_directory(archive_name)?;
         } else {
-            self.add_single_file(path, archive_name, true)?;
+            self.add_single_file(path, archive_name, show_progress)?;
         }
 
         Ok(())
@@ -139,11 +139,27 @@ impl ArchiveEncryptor {
         &mut self,
         path: P,
         archive_name: &str,
-        _show_progress: bool,
+        show_progress: bool,
     ) -> Result<()> {
+        // 缓冲区大小：1 MB（必须是 16 字节的倍数）
+        const BUFFER_SIZE: usize = 1024 * 1024;
+        
         let path = path.as_ref();
         let mut input_file = File::open(path)?;
         let original_size = input_file.metadata()?.len();
+
+        // 创建进度条（与解密进度条样式相同）
+        let progress = if show_progress && original_size > 1024 * 1024 {
+            // 只对大于 1MB 的文件显示进度条
+            let pb = ProgressBar::new(original_size);
+            pb.set_style(ProgressStyle::default_bar()
+                .template("{spinner:.green} [{elapsed_precise}] [{bar:40.cyan/blue}] {bytes}/{total_bytes} ({bytes_per_sec}, ETA: {eta})")
+                .unwrap()
+                .progress_chars("#>-"));
+            Some(pb)
+        } else {
+            None
+        };
 
         // 记录 Local Header 位置
         let local_header_pos = self.current_position;
@@ -156,21 +172,6 @@ impl ArchiveEncryptor {
         let encrypted_session_block = session_block.encrypt(&self.master_key, self.options.use_hmac)?;
         self.output_file.write_all(&encrypted_session_block)?;
         self.current_position += encrypted_session_block.len() as u64;
-
-        // 读取文件内容
-        let mut file_data = Vec::new();
-        input_file.read_to_end(&mut file_data)?;
-
-        // 压缩（如果启用）
-        let (processed_data, compressed_size) = if self.options.compress {
-            let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
-            encoder.write_all(&file_data)?;
-            let compressed = encoder.finish()?;
-            let comp_size = compressed.len() as u64;
-            (compressed, comp_size)
-        } else {
-            (file_data.clone(), 0)
-        };
 
         // 构建 Local Header 明文
         let local_header_content = self.build_local_header(archive_name)?;
@@ -197,26 +198,134 @@ impl ArchiveEncryptor {
         self.current_position += encrypted_header.len() as u64;
         
         // 获取 Local Header 密文的最后 16 字节作为文件数据的 IV（CBC 链接）
-        let file_data_iv: [u8; 16] = encrypted_header[encrypted_header.len()-16..].try_into().unwrap();
+        let mut current_iv: [u8; 16] = encrypted_header[encrypted_header.len()-16..].try_into().unwrap();
         
-        // 加密文件数据（使用链接的 IV）
-        let encrypted_file_data = aes_encrypt(
-            &session_block.session_key,
-            &file_data_iv,
-            &processed_data,
-        )?;
-        let encrypted_size = encrypted_file_data.len() as u64;
-
-        // 写入加密的文件数据
-        self.output_file.write_all(&encrypted_file_data)?;
-        self.current_position += encrypted_size;
-
-        // 写入 HMAC（如果启用）- 对加密的文件数据计算 HMAC
-        if self.options.use_hmac {
-            let hmac = compute_hmac(&session_block.hmac_key, &encrypted_file_data)?;
-            self.output_file.write_all(&hmac)?;
-            self.current_position += 32;
-        }
+        // 根据是否压缩选择不同的处理方式
+        let (encrypted_size, compressed_size) = if self.options.compress {
+            // 压缩模式：需要先压缩再加密（无法流式处理）
+            let mut file_data = Vec::new();
+            input_file.read_to_end(&mut file_data)?;
+            
+            if let Some(ref pb) = progress {
+                pb.set_position(original_size / 2);
+            }
+            
+            let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+            encoder.write_all(&file_data)?;
+            let compressed = encoder.finish()?;
+            let comp_size = compressed.len() as u64;
+            
+            // 加密压缩后的数据
+            let encrypted_file_data = aes_encrypt(
+                &session_block.session_key,
+                &current_iv,
+                &compressed,
+            )?;
+            let enc_size = encrypted_file_data.len() as u64;
+            
+            // 写入加密的文件数据
+            self.output_file.write_all(&encrypted_file_data)?;
+            self.current_position += enc_size;
+            
+            // 计算 HMAC
+            if self.options.use_hmac {
+                let hmac = compute_hmac(&session_block.hmac_key, &encrypted_file_data)?;
+                self.output_file.write_all(&hmac)?;
+                self.current_position += 32;
+            }
+            
+            if let Some(ref pb) = progress {
+                pb.set_position(original_size);
+                pb.finish();
+            }
+            
+            (enc_size, comp_size)
+        } else {
+            // 非压缩模式：流式读取、加密、写入
+            let mut total_read = 0u64;
+            let mut buffer = vec![0u8; BUFFER_SIZE];
+            let mut all_encrypted_data = Vec::new(); // 用于 HMAC 计算
+            
+            loop {
+                let bytes_read = input_file.read(&mut buffer)?;
+                if bytes_read == 0 {
+                    break;
+                }
+                
+                total_read += bytes_read as u64;
+                
+                // 更新进度
+                if let Some(ref pb) = progress {
+                    pb.set_position(total_read);
+                }
+                
+                // 对于最后一块，需要添加 PKCS7 填充
+                let is_last_block = total_read >= original_size;
+                
+                if is_last_block {
+                    // 最后一块：加密并添加 padding
+                    let encrypted_chunk = aes_encrypt(
+                        &session_block.session_key,
+                        &current_iv,
+                        &buffer[..bytes_read],
+                    )?;
+                    
+                    self.output_file.write_all(&encrypted_chunk)?;
+                    self.current_position += encrypted_chunk.len() as u64;
+                    
+                    if self.options.use_hmac {
+                        all_encrypted_data.extend_from_slice(&encrypted_chunk);
+                    }
+                } else if bytes_read == BUFFER_SIZE {
+                    // 完整块：使用无 padding 加密
+                    let encrypted_chunk = aes_encrypt_no_padding(
+                        &session_block.session_key,
+                        &current_iv,
+                        &buffer[..bytes_read],
+                    )?;
+                    
+                    // 更新 IV 为当前密文的最后 16 字节
+                    current_iv = encrypted_chunk[encrypted_chunk.len()-16..].try_into().unwrap();
+                    
+                    self.output_file.write_all(&encrypted_chunk)?;
+                    self.current_position += encrypted_chunk.len() as u64;
+                    
+                    if self.options.use_hmac {
+                        all_encrypted_data.extend_from_slice(&encrypted_chunk);
+                    }
+                } else {
+                    // 部分块（也是最后一块）
+                    let encrypted_chunk = aes_encrypt(
+                        &session_block.session_key,
+                        &current_iv,
+                        &buffer[..bytes_read],
+                    )?;
+                    
+                    self.output_file.write_all(&encrypted_chunk)?;
+                    self.current_position += encrypted_chunk.len() as u64;
+                    
+                    if self.options.use_hmac {
+                        all_encrypted_data.extend_from_slice(&encrypted_chunk);
+                    }
+                }
+            }
+            
+            // 计算加密后的总大小
+            let encrypted_data_size = ((original_size as usize + 15) / 16) * 16;
+            
+            // 写入 HMAC
+            if self.options.use_hmac {
+                let hmac = compute_hmac(&session_block.hmac_key, &all_encrypted_data)?;
+                self.output_file.write_all(&hmac)?;
+                self.current_position += 32;
+            }
+            
+            if let Some(ref pb) = progress {
+                pb.finish();
+            }
+            
+            (encrypted_data_size as u64, 0)
+        };
 
         // 记录文件信息
         self.file_records.push(FileRecord {
@@ -473,7 +582,7 @@ pub fn encrypt_path<P: AsRef<Path>, Q: AsRef<Path>>(
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("file");
-        encryptor.add_file(input, file_name)?;
+        encryptor.add_file(input, file_name, show_progress)?;
     }
 
     encryptor.finish()

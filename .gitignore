@@ -17,6 +17,7 @@ Thumbs.db
 Desktop.ini
 
 *.crypto
+*.ocrypto
 
 *.log
 *.tmp
