@@ -2,6 +2,16 @@
 name = "open-cryptor"
 version = "0.1.0"
 edition = "2021"
+authors = ["OpenCryptor Contributors"]
+description = "Cross-platform file encryption/decryption tool compatible with Encrypto"
+license = "MIT"
+homepage = "https://github.com/open-cryptor/open-cryptor"
+repository = "https://github.com/open-cryptor/open-cryptor"
+keywords = ["encryption", "cryptography", "aes", "cli"]
+categories = ["command-line-utilities", "cryptography"]
+
+[package.metadata.wix]
+eula = false
 
 [dependencies]
 # Crypto
