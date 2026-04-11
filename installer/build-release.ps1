@@ -197,8 +197,10 @@ if (-not $SkipMsi) {
 
 Write-Host ""
 
-# Show file info
-$exeSize = (Get-Item "$distDir\open-cryptor.exe").Length / 1MB
+# Clean up staging directory
+Remove-Item -Recurse -Force $distDir
+
+# Show results
 $zipSize = (Get-Item $zipPath).Length / 1MB
 
 Write-Host "====================================" -ForegroundColor Green
@@ -206,21 +208,8 @@ Write-Host "   Build complete!" -ForegroundColor Green
 Write-Host "====================================" -ForegroundColor Green
 Write-Host ""
 Write-Host "Release files:" -ForegroundColor Cyan
-Write-Host "  Directory: $distDir" -ForegroundColor White
-Write-Host "  ZIP:  $zipPath" -ForegroundColor White
+Write-Host "  ZIP: $zipPath ($([math]::Round($zipSize, 2)) MB)" -ForegroundColor White
 if (Test-Path "$releaseDir\OpenCryptor-$version-windows-x64.msi") {
     $msiSize = (Get-Item "$releaseDir\OpenCryptor-$version-windows-x64.msi").Length / 1MB
-    Write-Host "  MSI:  $releaseDir\OpenCryptor-$version-windows-x64.msi" -ForegroundColor White
-}
-Write-Host ""
-Write-Host "File sizes:" -ForegroundColor Cyan
-Write-Host "  EXE: $([math]::Round($exeSize, 2)) MB" -ForegroundColor White
-Write-Host "  ZIP: $([math]::Round($zipSize, 2)) MB" -ForegroundColor White
-if ($msiSize) {
-    Write-Host "  MSI: $([math]::Round($msiSize, 2)) MB" -ForegroundColor White
-}
-Write-Host ""
-Write-Host "Release contents:" -ForegroundColor Cyan
-Get-ChildItem $distDir | ForEach-Object {
-    Write-Host "  - $($_.Name)" -ForegroundColor White
+    Write-Host "  MSI: $releaseDir\OpenCryptor-$version-windows-x64.msi ($([math]::Round($msiSize, 2)) MB)" -ForegroundColor White
 }
