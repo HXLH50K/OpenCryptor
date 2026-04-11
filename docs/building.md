@@ -15,7 +15,7 @@
 ## Build CLI Only
 
 ```bash
-git clone https://github.com/nicekid1/OpenCryptor.git
+git clone https://github.com/HXLH50K/OpenCryptor.git
 cd OpenCryptor
 
 # Debug build

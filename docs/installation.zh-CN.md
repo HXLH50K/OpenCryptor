@@ -6,7 +6,7 @@
 
 ### 预编译二进制 (Windows x64)
 
-从 [Releases](https://github.com/nicekid1/OpenCryptor/releases) 下载最新版本:
+从 [Releases](https://github.com/HXLH50K/OpenCryptor/releases) 下载最新版本:
 
 - **`OpenCryptor-x.x.x-windows-x64.zip`** — 免安装版，解压即用
 - **`OpenCryptor-x.x.x-windows-x64.msi`** — Windows 安装包（自动添加 PATH）
@@ -62,7 +62,7 @@ op --version
 > 暂无预编译版本，请从源码编译：
 
 ```bash
-git clone https://github.com/nicekid1/OpenCryptor.git
+git clone https://github.com/HXLH50K/OpenCryptor.git
 cd OpenCryptor
 cargo build --release
 # 可执行文件: target/release/open-cryptor

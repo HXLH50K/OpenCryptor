@@ -340,6 +340,27 @@ button:disabled {
   color: #721c24;
 }
 
+/* ── Footer ─────────────────────────────────────────── */
+
+.app-footer {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e0e0e0;
+  text-align: center;
+  font-size: 0.75rem;
+  color: #aaa;
+}
+
+.app-footer a {
+  color: #aaa;
+  text-decoration: none;
+}
+
+.app-footer a:hover {
+  color: #666;
+  text-decoration: underline;
+}
+
 /* ── Dark mode ──────────────────────────────────────── */
 
 @media (prefers-color-scheme: dark) {
@@ -367,6 +388,13 @@ button:disabled {
   .back-btn {
     color: #6cb4ee;
   }
+
+  .app-footer {
+    border-top-color: #333;
+    color: #666;
+  }
+  .app-footer a { color: #666; }
+  .app-footer a:hover { color: #aaa; }
 
   input[type="text"],
   input[type="password"] {

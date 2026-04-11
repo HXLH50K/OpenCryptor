@@ -6,7 +6,7 @@
 
 ### Pre-built Binaries (Windows x64)
 
-Download the latest release from [Releases](https://github.com/nicekid1/OpenCryptor/releases):
+Download the latest release from [Releases](https://github.com/HXLH50K/OpenCryptor/releases):
 
 - **`OpenCryptor-x.x.x-windows-x64.zip`** — Portable, just extract and run
 - **`OpenCryptor-x.x.x-windows-x64.msi`** — Windows installer (adds to PATH automatically)
@@ -62,7 +62,7 @@ op --version
 > Pre-built binaries are not yet available. Build from source:
 
 ```bash
-git clone https://github.com/nicekid1/OpenCryptor.git
+git clone https://github.com/HXLH50K/OpenCryptor.git
 cd OpenCryptor
 cargo build --release
 # Binary at: target/release/open-cryptor

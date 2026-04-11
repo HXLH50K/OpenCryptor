@@ -337,12 +337,26 @@ function DecryptPage({ onBack }: { onBack: () => void }) {
   );
 }
 
+// ─── Footer ──────────────────────────────────────────────────────
+const APP_VERSION = "1.0.0";
+const REPO_URL = "https://github.com/HXLH50K/OpenCryptor";
+
+function Footer() {
+  return (
+    <footer className="app-footer">
+      <span>OpenCryptor v{APP_VERSION}</span>
+      <span> · </span>
+      <a href={REPO_URL} target="_blank" rel="noopener noreferrer">{REPO_URL}</a>
+    </footer>
+  );
+}
+
 // ─── App (Router) ────────────────────────────────────────────────
 function App() {
   const [page, setPage] = useState<Page>("home");
 
-  if (page === "encrypt") return <main className="container"><EncryptPage onBack={() => setPage("home")} /></main>;
-  if (page === "decrypt") return <main className="container"><DecryptPage onBack={() => setPage("home")} /></main>;
+  if (page === "encrypt") return <main className="container"><EncryptPage onBack={() => setPage("home")} /><Footer /></main>;
+  if (page === "decrypt") return <main className="container"><DecryptPage onBack={() => setPage("home")} /><Footer /></main>;
 
   return (
     <main className="container home">
@@ -360,6 +374,7 @@ function App() {
           <span className="home-btn-desc">Open an encrypted .crypto file</span>
         </button>
       </div>
+      <Footer />
     </main>
   );
 }

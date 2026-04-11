@@ -15,7 +15,7 @@
 ## 仅编译 CLI
 
 ```bash
-git clone https://github.com/nicekid1/OpenCryptor.git
+git clone https://github.com/HXLH50K/OpenCryptor.git
 cd OpenCryptor
 
 # 调试版本

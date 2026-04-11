@@ -5,8 +5,8 @@ edition = "2021"
 authors = ["OpenCryptor Contributors"]
 description = "Cross-platform file encryption/decryption tool compatible with Encrypto"
 license = "MIT"
-homepage = "https://github.com/open-cryptor/open-cryptor"
-repository = "https://github.com/open-cryptor/open-cryptor"
+homepage = "https://github.com/HXLH50K/OpenCryptor"
+repository = "https://github.com/HXLH50K/OpenCryptor"
 keywords = ["encryption", "cryptography", "aes", "cli"]
 categories = ["command-line-utilities", "cryptography"]
 
