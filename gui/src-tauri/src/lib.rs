@@ -3,7 +3,6 @@
 use open_cryptor::{read_hint, ArchiveDecryptor, CryptoError};
 use serde::Serialize;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Instant;
 use tauri::{AppHandle, Emitter};
 
@@ -123,12 +122,13 @@ async fn cmd_decrypt_file(
         let mut processed: u64 = 0;
         
         // Decrypt files one by one, sending progress
-        for entry in &entries {
-            // Send progress
+        let start_time = Instant::now();
+        for (file_idx, entry) in entries.iter().enumerate() {
+            // Send pre-file progress
             let percent = if total_size > 0 {
                 (processed as f64 / total_size as f64) * 100.0
             } else {
-                0.0
+                (file_idx as f64 / entries.len() as f64) * 100.0
             };
             
             let _ = app.emit("decrypt-progress", ProgressPayload {
@@ -153,13 +153,26 @@ async fn cmd_decrypt_file(
             }
             
             processed += entry.encrypted_size;
+            
+            // Send post-file progress
+            let updated_percent = if total_size > 0 {
+                (processed as f64 / total_size as f64) * 100.0
+            } else {
+                ((file_idx + 1) as f64 / entries.len() as f64) * 100.0
+            };
+            let _ = app.emit("decrypt-progress", ProgressPayload {
+                current: processed,
+                total: total_size,
+                filename: entry.name.clone(),
+                percent: updated_percent,
+            });
         }
         
-        // Send done progress
+        let elapsed = start_time.elapsed();
         let _ = app.emit("decrypt-progress", ProgressPayload {
             current: total_size,
             total: total_size,
-            filename: "Done".to_string(),
+            filename: format!("Done in {:.1}s", elapsed.as_secs_f64()),
             percent: 100.0,
         });
         

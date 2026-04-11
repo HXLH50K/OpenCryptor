@@ -48,12 +48,15 @@ function formatSize(bytes: number): string {
 function App() {
   const [filePath, setFilePath] = useState<string>("");
   const [password, setPassword] = useState<string>("");
-  const [outputDir, setOutputDir] = useState<string>("");
+  const [outputDir, setOutputDir] = useState<string>(
+    localStorage.getItem("opencryptor_output_dir") || ""
+  );
   const [fileInfo, setFileInfo] = useState<FileInfo | null>(null);
   const [fileList, setFileList] = useState<FileEntryInfo[]>([]);
   const [status, setStatus] = useState<string>("");
   const [isDecrypting, setIsDecrypting] = useState<boolean>(false);
   const [progress, setProgress] = useState<ProgressPayload | null>(null);
+  const [statusType, setStatusType] = useState<"info" | "success" | "error">("info");
 
   // Listen for decryption progress events
   useEffect(() => {
@@ -66,26 +69,47 @@ function App() {
     };
   }, []);
 
+  // Handle file drop via Tauri drag-drop event
+  useEffect(() => {
+    const unlisten = listen<{ paths: string[] }>("tauri://drag-drop", (event) => {
+      const paths = event.payload.paths;
+      if (paths && paths.length > 0) {
+        const droppedFile = paths[0];
+        if (droppedFile.endsWith(".crypto") || droppedFile.endsWith(".ocrypto")) {
+          loadFile(droppedFile);
+        } else {
+          setStatus("Please drop a .crypto or .ocrypto file");
+          setStatusType("error");
+        }
+      }
+    });
+    return () => { unlisten.then((fn) => fn()); };
+  }, []);
+
+  async function loadFile(path: string) {
+    setFilePath(path);
+    setFileInfo(null);
+    setFileList([]);
+    setStatus("");
+    setProgress(null);
+    try {
+      const info = await invoke<FileInfo>("cmd_get_file_info", { path });
+      setFileInfo(info);
+      setStatus("File loaded");
+      setStatusType("info");
+    } catch (e) {
+      setStatus(`Failed to read file: ${e}`);
+      setStatusType("error");
+    }
+  }
+
   async function handleSelectFile() {
     const selected = await open({
       multiple: false,
-      filters: [{ name: "Crypto Files", extensions: ["crypto"] }],
+      filters: [{ name: "Crypto Files", extensions: ["crypto", "ocrypto"] }],
     });
     if (selected) {
-      setFilePath(selected);
-      setFileInfo(null);
-      setFileList([]);
-      setStatus("");
-      setProgress(null);
-
-      // Auto-fetch file info
-      try {
-        const info = await invoke<FileInfo>("cmd_get_file_info", { path: selected });
-        setFileInfo(info);
-        setStatus(`File loaded`);
-      } catch (e) {
-        setStatus(`Error: ${e}`);
-      }
+      await loadFile(selected);
     }
   }
 
@@ -95,12 +119,14 @@ function App() {
     });
     if (selected) {
       setOutputDir(selected);
+      localStorage.setItem("opencryptor_output_dir", selected);
     }
   }
 
   async function handleVerifyPassword() {
     if (!filePath || !password) {
-      setStatus("Please select a file and Enter password");
+      setStatus("Please select a file and enter password");
+      setStatusType("error");
       return;
     }
 
@@ -112,6 +138,7 @@ function App() {
 
       if (result) {
         setStatus("Password correct!");
+        setStatusType("success");
         // Auto-list files
         const files = await invoke<FileEntryInfo[]>("cmd_list_files", {
           path: filePath,
@@ -120,22 +147,26 @@ function App() {
         setFileList(files);
       } else {
         setStatus("Invalid password!");
+        setStatusType("error");
         setFileList([]);
       }
     } catch (e) {
-      setStatus(`Error: ${e}`);
+      setStatus(`Verification failed: ${e}`);
+      setStatusType("error");
     }
   }
 
   async function handleDecrypt() {
     if (!filePath || !password || !outputDir) {
       setStatus("Please fill in all required fields");
+      setStatusType("error");
       return;
     }
 
     setIsDecrypting(true);
     setProgress(null);
     setStatus("Decrypting...");
+    setStatusType("info");
 
     try {
       const result = await invoke<DecryptResult>("cmd_decrypt_file", {
@@ -148,11 +179,14 @@ function App() {
 
       if (result.success) {
         setStatus(`Decryption successful! ${result.files.length} file(s):\n${result.files.join("\n")}`);
+        setStatusType("success");
       } else {
         setStatus(`Decryption failed: ${result.error}`);
+        setStatusType("error");
       }
     } catch (e) {
-      setStatus(`Error: ${e}`);
+      setStatus(`Decryption error: ${e}`);
+      setStatusType("error");
     } finally {
       setIsDecrypting(false);
     }
@@ -162,6 +196,7 @@ function App() {
     <main className="container">
       <h1>🔐 OpenCryptor</h1>
       <p className="subtitle">MacPaw Encrypto compatible decryption tool</p>
+      <p className="drop-hint">Drop .crypto / .ocrypto files here</p>
 
       <div className="section">
         <h2>1. Select File</h2>
@@ -256,7 +291,7 @@ function App() {
       )}
 
       {status && (
-        <div className="status">
+        <div className={`status status-${statusType}`}>
           <pre>{status}</pre>
         </div>
       )}

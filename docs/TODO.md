@@ -62,7 +62,7 @@
 - [x] Exit codes
 - [x] `--delete` / `--overwrite` / `--skip` / `--continue`
 - [x] Installer aliases: `ocrypt`, `op` (via .cmd wrappers)
-- [ ] `-P/--password-file` — designed but not yet implemented
+- [x] `-P/--password-file` — read password from file
 
 ---
 
@@ -84,15 +84,13 @@
 
 ### TODO
 
-- [ ] **Real-time progress bar** — currently only 0% and 100%
-  - Add callback mechanism in Rust decrypt loop
-  - Send progress via Tauri events to frontend
-- [ ] **Drag & drop** — drop .crypto files onto the window
+- [x] **Real-time progress bar** — sends progress after each file extraction
+- [x] **Drag & drop** — drop .crypto/.ocrypto files onto the window
+- [x] **Separate input/output path memory** — output dir persisted via localStorage
+- [x] **Error handling UX** — color-coded status (success/error/info)
 - [ ] **Batch decryption** — multiple files in one session
-- [ ] **Separate input/output path memory** — currently shared state
 - [ ] **Encryption UI** — file/folder selection, algorithm picker, hint input
 - [ ] **Settings** — default output directory, theme, language
-- [ ] **Error handling UX** — user-friendly error messages and recovery
 
 ### Dev Commands
 
@@ -142,9 +140,9 @@ cd gui && npm run tauri build
 
 | Issue | Status | Notes |
 |-------|--------|-------|
-| GUI progress bar not real-time | ⚠️ Fix in Phase 4 | Only shows 0% and 100% |
-| Input/output path memory shared | ⚠️ Fix in Phase 4 | Should be separate state |
-| `-P/--password-file` not implemented | ⏳ Low priority | Flag exists, logic pending |
+| GUI progress bar not real-time | ✅ Fixed | Per-file progress with elapsed time |
+| Input/output path memory shared | ✅ Fixed | Output dir saved to localStorage |
+| `-P/--password-file` not implemented | ✅ Fixed | Reads first line, strips trailing newline |
 | Compilation warnings | ⚠️ Low priority | Unused code, clean up later |
 | Minimal test coverage | ⚠️ Medium priority | Only 2 test modules exist |
 

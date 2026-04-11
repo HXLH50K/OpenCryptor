@@ -32,6 +32,13 @@ h1 {
 .subtitle {
   text-align: center;
   color: #666;
+  margin-bottom: 0.5rem;
+}
+
+.drop-hint {
+  text-align: center;
+  color: #999;
+  font-size: 0.85rem;
   margin-bottom: 2rem;
 }
 
@@ -188,6 +195,24 @@ button:disabled {
   border-radius: 8px;
 }
 
+.status-success {
+  background: #f0fff4;
+  border-color: #28a745;
+}
+
+.status-success pre {
+  color: #155724;
+}
+
+.status-error {
+  background: #fff5f5;
+  border-color: #dc3545;
+}
+
+.status-error pre {
+  color: #721c24;
+}
+
 .status pre {
   margin: 0;
   white-space: pre-wrap;
@@ -210,6 +235,10 @@ button:disabled {
 
   .subtitle {
     color: #aaa;
+  }
+
+  .drop-hint {
+    color: #666;
   }
 
   .section h2 {
@@ -247,6 +276,24 @@ button:disabled {
   .status {
     background: #2a2a3e;
     border-color: #444;
+  }
+
+  .status-success {
+    background: #1a3a2a;
+    border-color: #28a745;
+  }
+
+  .status-success pre {
+    color: #80e0a0;
+  }
+
+  .status-error {
+    background: #3a1a1a;
+    border-color: #dc3545;
+  }
+
+  .status-error pre {
+    color: #f0a0a0;
   }
 
   .status pre {

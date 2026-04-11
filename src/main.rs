@@ -94,7 +94,7 @@ enum Commands {
         #[arg(short, long)]
         password: Option<String>,
 
-        /// Read password from file (not yet implemented)
+        /// Read password from file
         #[arg(short = 'P', long)]
         password_file: Option<PathBuf>,
 
@@ -134,7 +134,7 @@ enum Commands {
         #[arg(short, long)]
         password: Option<String>,
 
-        /// Read password from file (not yet implemented)
+        /// Read password from file
         #[arg(short = 'P', long)]
         password_file: Option<PathBuf>,
 
@@ -186,7 +186,7 @@ enum Commands {
         #[arg(short, long)]
         password: Option<String>,
 
-        /// Read password from file (not yet implemented)
+        /// Read password from file
         #[arg(short = 'P', long)]
         password_file: Option<PathBuf>,
     },
@@ -202,7 +202,7 @@ enum Commands {
         #[arg(short, long)]
         password: Option<String>,
 
-        /// Read password from file (not yet implemented)
+        /// Read password from file
         #[arg(short = 'P', long)]
         password_file: Option<PathBuf>,
     },
@@ -403,11 +403,15 @@ fn get_password(
         return Ok(p);
     }
 
-    // 2. Password file (not yet implemented)
-    if password_file.is_some() {
-        return Err(CryptoError::Other(
-            "-P/--password-file not yet implemented".to_string(),
-        ));
+    // 2. Password file
+    if let Some(ref pf) = password_file {
+        let content = std::fs::read_to_string(pf)
+            .map_err(|e| CryptoError::Other(format!("Cannot read password file {}: {}", pf.display(), e)))?;
+        let trimmed = content.trim_end_matches(&['\n', '\r'][..]);
+        if trimmed.is_empty() {
+            return Err(CryptoError::Other(format!("Password file is empty: {}", pf.display())));
+        }
+        return Ok(trimmed.to_string());
     }
 
     // 3. Environment variable
