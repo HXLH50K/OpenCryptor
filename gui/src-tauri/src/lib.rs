@@ -1,6 +1,6 @@
 // OpenCryptor GUI - Tauri Backend
 
-use open_cryptor::{read_hint, ArchiveDecryptor, CryptoError, EncryptOptions, encrypt_path};
+use open_cryptor::{read_hint, ArchiveDecryptor, CryptoError, EncryptOptions, encrypt_path_with_callback};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -112,18 +112,30 @@ async fn cmd_decrypt_file(
 
         let t0 = Instant::now();
         for (i, entry) in entries.iter().enumerate() {
-            let pct = if total_size > 0 { processed as f64 / total_size as f64 * 100.0 } else { i as f64 / n * 100.0 };
-            let _ = app.emit("progress", ProgressPayload { current: processed, total: total_size, filename: entry.name.clone(), percent: pct });
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            let entry_name = entry.name.clone();
+            let app_ref = &app;
 
-            match decryptor.extract_file_with_progress(&entry, &output_path, false) {
+            match decryptor.extract_file_with_callback(&entry, &output_path, |done, total| {
+                // Per-chunk progress: combine file-level offset with intra-file progress
+                let file_done = done as f64;
+                let file_total = total.max(1) as f64;
+                let intra = file_done / file_total;
+                let overall = if total_size > 0 {
+                    ((processed as f64 + entry.encrypted_size as f64 * intra) / total_size as f64) * 100.0
+                } else {
+                    (i as f64 + intra) / n * 100.0
+                };
+                let _ = app_ref.emit("progress", ProgressPayload {
+                    current: processed + (entry.encrypted_size as f64 * intra) as u64,
+                    total: total_size,
+                    filename: entry_name.clone(),
+                    percent: overall.min(99.9),
+                });
+            }) {
                 Ok(p) => extracted.push(p.display().to_string()),
                 Err(e) => return OpResult { success: false, files: extracted, error: Some(format!("{}: {:?}", entry.name, e)) },
             }
             processed += entry.encrypted_size;
-
-            let pct2 = if total_size > 0 { processed as f64 / total_size as f64 * 100.0 } else { (i + 1) as f64 / n * 100.0 };
-            let _ = app.emit("progress", ProgressPayload { current: processed, total: total_size, filename: entry.name.clone(), percent: pct2 });
         }
 
         let _ = app.emit("progress", ProgressPayload {
@@ -150,7 +162,13 @@ async fn cmd_encrypt_file(
 
         let opts = EncryptOptions { key_bits: 128, hint, compress, use_hmac: true };
         let t0 = Instant::now();
-        match encrypt_path(&input_path, &output_path, &password, opts, false) {
+        let app_ref = &app;
+        match encrypt_path_with_callback(&input_path, &output_path, &password, opts, false, Some(|done: u64, total: u64| {
+            let pct = if total > 0 { done as f64 / total as f64 * 100.0 } else { 0.0 };
+            let _ = app_ref.emit("progress", ProgressPayload {
+                current: done, total, filename: "Encrypting...".into(), percent: pct.min(99.9),
+            });
+        })) {
             Ok(p) => {
                 let _ = app.emit("progress", ProgressPayload {
                     current: 100, total: 100,

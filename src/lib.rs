@@ -10,6 +10,6 @@ pub mod error;
 pub mod locator;
 
 pub use archive::{ArchiveDecryptor, FileEntry, read_hint};
-pub use encryptor::{ArchiveEncryptor, EncryptOptions, encrypt_path};
+pub use encryptor::{ArchiveEncryptor, EncryptOptions, encrypt_path, encrypt_path_with_callback};
 pub use error::{CryptoError, Result};
 pub use locator::Locator;

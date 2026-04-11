@@ -291,15 +291,22 @@ impl ArchiveDecryptor {
     }
     
     /// Decrypt single file to specified path
-    ///
-    /// File structure (when encryptFiles = YES):
-    /// [Session Key Block (encrypted, with master key)] + [Local Header + File Data (encrypted, with session key)]
     pub fn extract_file(&mut self, entry: &FileEntry, output_dir: &Path) -> Result<PathBuf> {
         self.extract_file_with_progress(entry, output_dir, false)
     }
     
-    /// Decrypt single file to specified path(with progress)
+    /// Decrypt single file to specified path (with CLI progress bar)
     pub fn extract_file_with_progress(&mut self, entry: &FileEntry, output_dir: &Path, show_progress: bool) -> Result<PathBuf> {
+        self.extract_file_impl(entry, output_dir, show_progress, None::<fn(u64, u64)>)
+    }
+
+    /// Decrypt single file with per-chunk progress callback.
+    /// Callback receives (bytes_processed, total_encrypted_bytes).
+    pub fn extract_file_with_callback<F: Fn(u64, u64)>(&mut self, entry: &FileEntry, output_dir: &Path, callback: F) -> Result<PathBuf> {
+        self.extract_file_impl(entry, output_dir, false, Some(callback))
+    }
+
+    fn extract_file_impl<F: Fn(u64, u64)>(&mut self, entry: &FileEntry, output_dir: &Path, show_progress: bool, callback: Option<F>) -> Result<PathBuf> {
         // Process path: strip leading /
         let clean_name = entry.name.trim_start_matches('/');
         let output_path = output_dir.join(clean_name);
@@ -319,7 +326,7 @@ impl ArchiveDecryptor {
         
         if self.locator.encrypt_files() {
             // Encrypted mode: session key block + encrypted local header + encrypted file data
-            self.extract_encrypted_file_with_progress(entry, &output_path, show_progress)?;
+            self.extract_encrypted_file_impl(entry, &output_path, show_progress, &callback)?;
         } else {
             // Unencrypted mode: local header + file data
             self.extract_plain_file(entry, &output_path)?;
@@ -331,7 +338,7 @@ impl ArchiveDecryptor {
     /// Decrypt encrypted file (streaming, memory-optimized, with optional progress)
     ///
     /// Uses fixed-size buffer (1 MB) for chunked read, decrypt, decompress, write
-    fn extract_encrypted_file_with_progress(&mut self, entry: &FileEntry, output_path: &Path, show_progress: bool) -> Result<()> {
+    fn extract_encrypted_file_impl<F: Fn(u64, u64)>(&mut self, entry: &FileEntry, output_path: &Path, show_progress: bool, callback: &Option<F>) -> Result<()> {
         // Buffer size: 1 MB (must be a multiple of 16 bytes)
         const BUFFER_SIZE: usize = 1024 * 1024;
         
@@ -440,6 +447,9 @@ impl ArchiveDecryptor {
                 if let Some(ref pb) = progress {
                     pb.set_position((encrypted_data_size - remaining) as u64);
                 }
+                if let Some(ref cb) = callback {
+                    cb((encrypted_data_size - remaining) as u64, encrypted_data_size as u64);
+                }
             }
             
             // Truncate to actual data size
@@ -507,6 +517,9 @@ impl ArchiveDecryptor {
                 // Update progress
                 if let Some(ref pb) = progress {
                     pb.set_position((encrypted_data_size - remaining) as u64);
+                }
+                if let Some(ref cb) = callback {
+                    cb((encrypted_data_size - remaining) as u64, encrypted_data_size as u64);
                 }
             }
         }

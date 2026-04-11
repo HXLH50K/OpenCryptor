@@ -84,7 +84,7 @@
 
 ### TODO
 
-- [ ] **Per-chunk progress bar** — currently uses indeterminate animation; need callback in Rust decrypt/encrypt loop for real percentage on large single files
+- [x] **Per-chunk progress bar** — callback-based progress via `extract_file_with_callback`, real percentage in GUI
 - [x] **Drag & drop** — drop .crypto/.ocrypto files onto the window
 - [x] **Separate input/output path memory** — output dir auto-set from input file
 - [x] **Error handling UX** — color-coded status (success/error/info)

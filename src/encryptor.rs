@@ -142,6 +142,19 @@ impl ArchiveEncryptor {
         archive_name: &str,
         show_progress: bool,
     ) -> Result<()> {
+        self.add_single_file_with_callback(path, archive_name, show_progress, 0, &None::<fn(u64, u64)>)
+    }
+
+    /// Add single file with optional progress callback.
+    /// Callback receives (bytes_read_so_far, total_file_size).
+    fn add_single_file_with_callback<P: AsRef<Path>, F: Fn(u64, u64)>(
+        &mut self,
+        path: P,
+        archive_name: &str,
+        show_progress: bool,
+        total_for_callback: u64,
+        callback: &Option<F>,
+    ) -> Result<()> {
         // Buffer size: 1 MB (must be a multiple of 16 bytes)
         const BUFFER_SIZE: usize = 1024 * 1024;
         
@@ -258,6 +271,10 @@ impl ArchiveEncryptor {
                 // Update progress
                 if let Some(ref pb) = progress {
                     pb.set_position(total_read);
+                }
+                if let Some(ref cb) = callback {
+                    let t = if total_for_callback > 0 { total_for_callback } else { original_size };
+                    cb(total_read, t);
                 }
                 
                 // For the last chunk, PKCS7 padding is needed
@@ -567,6 +584,19 @@ pub fn encrypt_path<P: AsRef<Path>, Q: AsRef<Path>>(
     options: EncryptOptions,
     show_progress: bool,
 ) -> Result<PathBuf> {
+    encrypt_path_with_callback(input, output, password, options, show_progress, None::<fn(u64, u64)>)
+}
+
+/// Encrypt with per-chunk progress callback.
+/// Callback receives (bytes_read, total_bytes).
+pub fn encrypt_path_with_callback<P: AsRef<Path>, Q: AsRef<Path>, F: Fn(u64, u64)>(
+    input: P,
+    output: Q,
+    password: &str,
+    options: EncryptOptions,
+    show_progress: bool,
+    callback: Option<F>,
+) -> Result<PathBuf> {
     let input = input.as_ref();
     let output = output.as_ref();
 
@@ -583,7 +613,8 @@ pub fn encrypt_path<P: AsRef<Path>, Q: AsRef<Path>>(
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("file");
-        encryptor.add_file(input, file_name, show_progress)?;
+        let total = input.metadata().map(|m| m.len()).unwrap_or(0);
+        encryptor.add_single_file_with_callback(input, file_name, show_progress, total, &callback)?;
     }
 
     encryptor.finish()

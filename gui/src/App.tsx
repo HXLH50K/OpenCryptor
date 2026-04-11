@@ -141,16 +141,16 @@ function EncryptPage({ onBack }: { onBack: () => void }) {
         {isBusy ? "Encrypting..." : "Encrypt"}
       </button>
 
-      {(isBusy || (progress && progress.percent < 100)) && (
+      {(isBusy || progress) && (
         <div className="progress-section">
-          <div className="progress-bar"><div className="progress-fill progress-indeterminate" /></div>
-          {progress && <div className="progress-text"><span>{progress.filename}</span></div>}
-        </div>
-      )}
-      {progress && progress.percent >= 100 && (
-        <div className="progress-section">
-          <div className="progress-bar"><div className="progress-fill" style={{ width: "100%" }} /></div>
-          <div className="progress-text"><span>{progress.filename}</span></div>
+          <div className="progress-bar">
+            <div className={`progress-fill${isBusy && (!progress || progress.percent === 0) ? ' progress-indeterminate' : ''}`}
+              style={progress && progress.percent > 0 ? { width: `${progress.percent}%` } : undefined} />
+          </div>
+          {progress && <div className="progress-text">
+            <span>{progress.percent.toFixed(1)}%</span>
+            <span>{progress.filename}</span>
+          </div>}
         </div>
       )}
 
@@ -319,16 +319,16 @@ function DecryptPage({ onBack }: { onBack: () => void }) {
         {isBusy ? "Decrypting..." : "Decrypt"}
       </button>
 
-      {(isBusy || (progress && progress.percent > 0 && progress.percent < 100)) && (
+      {(isBusy || progress) && (
         <div className="progress-section">
-          <div className="progress-bar"><div className="progress-fill progress-indeterminate" /></div>
-          {progress && <div className="progress-text"><span>{progress.filename}</span></div>}
-        </div>
-      )}
-      {progress && progress.percent >= 100 && !isBusy && (
-        <div className="progress-section">
-          <div className="progress-bar"><div className="progress-fill" style={{ width: "100%" }} /></div>
-          <div className="progress-text"><span>{progress.filename}</span></div>
+          <div className="progress-bar">
+            <div className={`progress-fill${isBusy && (!progress || progress.percent === 0) ? ' progress-indeterminate' : ''}`}
+              style={progress && progress.percent > 0 ? { width: `${progress.percent}%` } : undefined} />
+          </div>
+          {progress && <div className="progress-text">
+            <span>{progress.percent.toFixed(1)}%</span>
+            <span>{progress.filename}</span>
+          </div>}
         </div>
       )}
 
