@@ -78,7 +78,9 @@ sudo cp target/release/open-cryptor /usr/local/bin/
 
 ## 命令别名
 
-安装后，有三个等价命令可用：
+安装后，以下命令可用：
+
+### CLI 命令行
 
 | 命令 | 说明 |
 |------|------|
@@ -86,7 +88,19 @@ sudo cp target/release/open-cryptor /usr/local/bin/
 | `ocrypt` | 短别名 |
 | `op` | 超短别名 |
 
-三者完全等价。Windows 下由安装脚本创建，macOS/Linux 下可手动设置 shell 别名：
+### GUI 图形界面
+
+| 命令 | 说明 |
+|------|------|
+| `open-cryptor-gui` | 启动 GUI（完整名称）|
+| `ocryptg` | 启动 GUI（短）|
+| `opg` | 启动 GUI（超短）|
+
+MSI 安装包还会创建：
+- **桌面快捷方式**（可选，默认开启）
+- **开始菜单快捷方式**（可选，默认开启）
+
+macOS/Linux 下可手动设置别名：
 
 ```bash
 # 添加到 ~/.bashrc 或 ~/.zshrc

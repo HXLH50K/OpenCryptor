@@ -1,44 +1,57 @@
-# Rust 构建目录
+# Rust build
 /target/
+/gui/src-tauri/target/
 
-# Cargo lock file (usually not committed for libraries, can be committed for applications)
-# Cargo.lock
+# Node
+/gui/node_modules/
+/gui/dist/
 
+# Release artifacts
+/release/
+
+# Test output
+/test/*/
+!/test/
+
+# IDE
 .idea/
 .vscode/
 *.swp
 *.swo
 *~
-
 *.code-workspace
 
+# OS
 .DS_Store
 Thumbs.db
 Desktop.ini
 
+# Encrypted files (test data)
 *.crypto
 *.ocrypto
 
+# Logs / temp
 *.log
 *.tmp
 *.temp
 
+# Legacy
 /old/
-
 analysis.txt
 result.txt
 
+# Rust
 **/*.rs.bk
 *.pdb
 
+# Secrets
 .env
 .env.local
-
 *.key
 *.pem
 *.p12
 
-/output/
-
+# Archives
 *.7z
 *.zip
+*.msi

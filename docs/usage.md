@@ -256,15 +256,27 @@ Passwords are resolved in this order:
 
 ## GUI Application
 
-OpenCryptor also includes a graphical interface built with Tauri.
+OpenCryptor includes a graphical interface built with Tauri.
 
-Features:
-- File selection or drag & drop
-- Password verification and file listing
-- One-click decryption with progress bar
-- Remembers last output directory
+### Launch
 
-See [Building from Source](building.md) for how to run the GUI in development mode.
+```bash
+# Any of these commands opens the GUI
+open-cryptor-gui
+ocryptg
+opg
+```
+
+Or use the desktop / Start Menu shortcut (created by MSI installer).
+
+### Features
+
+- **Home screen** with Encrypt / Decrypt options
+- **Encrypt page**: Select any file, enter password + optional hint, choose output
+- **Decrypt page**: Select .crypto/.ocrypto file, verify password, view archive contents, decrypt
+- **Drag & drop** support on the decrypt page
+- **Real-time progress bar** with per-chunk updates
+- **Output directory** auto-set to input file's parent directory
 
 ---
 

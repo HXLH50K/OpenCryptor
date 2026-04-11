@@ -78,7 +78,9 @@ sudo cp target/release/open-cryptor /usr/local/bin/
 
 ## Command Aliases
 
-After installation, three commands are available:
+After installation, these commands are available:
+
+### CLI
 
 | Command | Description |
 |---------|-------------|
@@ -86,7 +88,19 @@ After installation, three commands are available:
 | `ocrypt` | Short alias |
 | `op` | Ultra-short alias |
 
-All three are identical. Aliases are created by the install script (Windows) or can be set up manually via shell aliases on macOS/Linux:
+### GUI
+
+| Command | Description |
+|---------|-------------|
+| `open-cryptor-gui` | Launch GUI (full name) |
+| `ocryptg` | Launch GUI (short) |
+| `opg` | Launch GUI (ultra-short) |
+
+The MSI installer also creates:
+- **Desktop shortcut** (optional, default on)
+- **Start Menu shortcut** (optional, default on)
+
+On macOS/Linux, set up aliases manually:
 
 ```bash
 # Add to ~/.bashrc or ~/.zshrc
