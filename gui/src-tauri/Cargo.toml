@@ -1,6 +1,7 @@
 [package]
 name = "gui"
-version = "1.0.0"
+version = "1.0.0" # Synced from root Cargo.toml by build-release.ps1
+edition = "2021"
 description = "OpenCryptor GUI"
 authors = ["hxlh50k"]
 
@@ -23,5 +24,5 @@ tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# 引用主项目的解密库
+# Reference to main project library
 open-cryptor = { path = "../.." }

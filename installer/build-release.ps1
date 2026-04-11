@@ -41,6 +41,26 @@ if ($cargoToml -match 'version\s*=\s*"([^"]+)"') {
 Write-Host "Version: $version" -ForegroundColor Green
 Write-Host ""
 
+# Sync version to all project files
+Write-Host "Syncing version $version to all manifests..." -ForegroundColor Gray
+
+# gui/src-tauri/Cargo.toml
+$guiCargo = Get-Content "gui\src-tauri\Cargo.toml" -Raw -Encoding UTF8
+$guiCargo = $guiCargo -replace '(?m)^version\s*=\s*"[^"]+"', "version = `"$version`""
+[System.IO.File]::WriteAllText("$PWD\gui\src-tauri\Cargo.toml", $guiCargo)
+
+# gui/src-tauri/tauri.conf.json
+$tauriConf = Get-Content "gui\src-tauri\tauri.conf.json" -Raw -Encoding UTF8
+$tauriConf = $tauriConf -replace '"version"\s*:\s*"[^"]+"', "`"version`": `"$version`""
+[System.IO.File]::WriteAllText("$PWD\gui\src-tauri\tauri.conf.json", $tauriConf)
+
+# gui/package.json
+$pkgJson = Get-Content "gui\package.json" -Raw -Encoding UTF8
+$pkgJson = $pkgJson -replace '"version"\s*:\s*"[^"]+"', "`"version`": `"$version`""
+[System.IO.File]::WriteAllText("$PWD\gui\package.json", $pkgJson)
+
+Write-Host ""
+
 # WiX Toolset path
 $wixBinPath = "C:\Program Files (x86)\WiX Toolset v3.14\bin"
 

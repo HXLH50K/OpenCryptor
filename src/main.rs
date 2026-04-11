@@ -32,7 +32,7 @@ const EXIT_PARTIAL_FAILURE: u8 = 7;
 #[derive(Parser)]
 #[command(name = "open-cryptor")]
 #[command(author = "OpenCryptor Team")]
-#[command(version = "1.0.0")]
+#[command(version = env!("CARGO_PKG_VERSION"))]
 #[command(about = "Cross-platform encryption/decryption tool compatible with MacPaw Encrypto\nAliases: ocrypt, op | GUI: open-cryptor-gui, ocryptg, opg", long_about = None)]
 struct Cli {
     #[command(subcommand)]

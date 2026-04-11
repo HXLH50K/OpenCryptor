@@ -1503,7 +1503,7 @@ dependencies = [
 
 [[package]]
 name = "gui"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "open-cryptor",
  "serde",
@@ -2505,7 +2505,7 @@ dependencies = [
 
 [[package]]
 name = "open-cryptor"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aes",
  "anyhow",
