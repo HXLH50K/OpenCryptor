@@ -52,6 +52,7 @@ struct FileRecord {
     /// Original size
     original_size: u64,
     /// Encrypted size
+    #[allow(dead_code)]
     encrypted_size: u64,
     /// Compressed size (0 = not compressed)
     compressed_size: u64,

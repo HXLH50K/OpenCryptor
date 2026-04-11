@@ -121,6 +121,30 @@
                                 Source='$(var.CargoTargetBinDir)\open-cryptor.exe'
                                 KeyPath='yes'/>
                         </Component>
+                        <Component Id='AliasOcrypt' Guid='*'>
+                            <File
+                                Id='ocryptCmd'
+                                Name='ocrypt.cmd'
+                                DiskId='1'
+                                Source='wix\ocrypt.cmd'
+                                KeyPath='yes'/>
+                        </Component>
+                        <Component Id='AliasOp' Guid='*'>
+                            <File
+                                Id='opCmd'
+                                Name='op.cmd'
+                                DiskId='1'
+                                Source='wix\op.cmd'
+                                KeyPath='yes'/>
+                        </Component>
+                        <Component Id='GuiBinary' Guid='*'>
+                            <File
+                                Id='guiExe'
+                                Name='OpenCryptor.exe'
+                                DiskId='1'
+                                Source='gui\src-tauri\target\x86_64-pc-windows-msvc\release\gui.exe'
+                                KeyPath='yes'/>
+                        </Component>
                     </Directory>
                 </Directory>
             </Directory>
@@ -128,20 +152,35 @@
 
         <Feature
             Id='Binaries'
-            Title='Application'
-            Description='Installs all binaries and the license.'
+            Title='OpenCryptor'
+            Description='OpenCryptor encryption/decryption tool.'
             Level='1'
             ConfigurableDirectory='APPLICATIONFOLDER'
             AllowAdvertise='no'
             Display='expand'
             Absent='disallow'>
-            <!--
-              Comment out or remove the following `ComponentRef` tag to remove
-              the license sidecar file from the installer.
-            -->
+
             <ComponentRef Id='License'/>
-            
-            <ComponentRef Id='binary0'/>
+
+            <Feature
+                Id='CLI'
+                Title='Command Line Tool (CLI)'
+                Description='The open-cryptor CLI executable and command aliases (ocrypt, op). Required.'
+                Level='1'
+                Absent='disallow'>
+                <ComponentRef Id='binary0'/>
+                <ComponentRef Id='AliasOcrypt'/>
+                <ComponentRef Id='AliasOp'/>
+            </Feature>
+
+            <Feature
+                Id='GUI'
+                Title='Graphical Interface (GUI)'
+                Description='OpenCryptor desktop application with drag-and-drop support. Optional.'
+                Level='1'
+                Absent='allow'>
+                <ComponentRef Id='GuiBinary'/>
+            </Feature>
 
             <Feature
                 Id='Environment'

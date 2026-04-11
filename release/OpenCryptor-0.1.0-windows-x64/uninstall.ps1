@@ -52,7 +52,7 @@ if ($confirm -ne "y" -and $confirm -ne "Y") {
   exit 0
 }
 
-# Delete files
+# Delete files (including aliases ocrypt.cmd and op.cmd)
 Write-Host "Deleting files..." -ForegroundColor Gray
 Remove-Item -Path $foundPath -Recurse -Force
 

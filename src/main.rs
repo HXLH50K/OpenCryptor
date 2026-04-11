@@ -18,8 +18,8 @@ use open_cryptor::{read_hint, ArchiveDecryptor, CryptoError, EncryptOptions, enc
 
 const EXIT_SUCCESS: u8 = 0;
 const EXIT_GENERAL_ERROR: u8 = 1;
-const EXIT_INVALID_ARGS: u8 = 2;
-const EXIT_FILE_NOT_FOUND: u8 = 3;
+const _EXIT_INVALID_ARGS: u8 = 2;
+const _EXIT_FILE_NOT_FOUND: u8 = 3;
 const EXIT_INVALID_FORMAT: u8 = 4;
 const EXIT_IO_ERROR: u8 = 5;
 const EXIT_DECRYPT_FAILED: u8 = 6;

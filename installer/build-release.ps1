@@ -1,11 +1,29 @@
 # OpenCryptor CLI build script
 # Usage: .\build-release.ps1 [-SkipMsi]
+# Can be run from project root or installer/ directory
 
 param(
     [switch]$SkipMsi
 )
 
 $ErrorActionPreference = "Stop"
+
+# Auto-detect project root: look for Cargo.toml
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$projectRoot = $null
+
+if (Test-Path (Join-Path $PWD "Cargo.toml")) {
+    $projectRoot = $PWD.Path
+} elseif (Test-Path (Join-Path $scriptDir "..\Cargo.toml")) {
+    $projectRoot = (Resolve-Path (Join-Path $scriptDir "..")).Path
+} else {
+    Write-Host "Error: Cannot find Cargo.toml. Run from project root or installer/ directory." -ForegroundColor Red
+    exit 1
+}
+
+Set-Location $projectRoot
+Write-Host "Project root: $projectRoot" -ForegroundColor Gray
+Write-Host ""
 
 Write-Host "====================================" -ForegroundColor Cyan
 Write-Host "   OpenCryptor CLI Build Script" -ForegroundColor Cyan
@@ -27,17 +45,41 @@ Write-Host ""
 $wixBinPath = "C:\Program Files (x86)\WiX Toolset v3.14\bin"
 
 # Build release
-Write-Host "[1/5] Building release..." -ForegroundColor Yellow
+Write-Host "[1/6] Building CLI release..." -ForegroundColor Yellow
 cargo build --release
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Build failed" -ForegroundColor Red
+    Write-Host "CLI build failed" -ForegroundColor Red
     exit 1
 }
-Write-Host "Build complete" -ForegroundColor Green
+Write-Host "CLI build complete" -ForegroundColor Green
+Write-Host ""
+
+# Build GUI
+Write-Host "[2/6] Building GUI..." -ForegroundColor Yellow
+$guiExe = "gui\src-tauri\target\x86_64-pc-windows-msvc\release\gui.exe"
+$guiExeFallback = "gui\src-tauri\target\release\gui.exe"
+if (Test-Path "gui\package.json") {
+    Push-Location gui
+    $prevEAP = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $buildOutput = npm run tauri build 2>&1
+    $buildExitCode = $LASTEXITCODE
+    $ErrorActionPreference = $prevEAP
+    Pop-Location
+    if (($buildExitCode -eq 0) -and ((Test-Path $guiExe) -or (Test-Path $guiExeFallback))) {
+        if (-not (Test-Path $guiExe)) { $guiExe = $guiExeFallback }
+        Write-Host "GUI build complete" -ForegroundColor Green
+    } else {
+        Write-Host "GUI build failed (exit code $buildExitCode), continuing without GUI" -ForegroundColor Yellow
+        $buildOutput | Select-Object -Last 10 | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkGray }
+    }
+} else {
+    Write-Host "GUI not found, skipping" -ForegroundColor Yellow
+}
 Write-Host ""
 
 # Copy exe to target/release (needed by cargo-wix)
-Write-Host "[2/5] Preparing build environment..." -ForegroundColor Yellow
+Write-Host "[3/6] Preparing build environment..." -ForegroundColor Yellow
 New-Item -ItemType Directory -Path target\release -Force | Out-Null
 Copy-Item "target\x86_64-pc-windows-msvc\release\open-cryptor.exe" -Destination "target\release\" -Force
 Write-Host "Preparation complete" -ForegroundColor Green
@@ -47,7 +89,7 @@ Write-Host ""
 $releaseDir = "release"
 $distDir = "$releaseDir\OpenCryptor-$version-windows-x64"
 
-Write-Host "[3/5] Creating release directory..." -ForegroundColor Yellow
+Write-Host "[4/6] Creating release directory..." -ForegroundColor Yellow
 if (Test-Path $distDir) {
     Remove-Item -Recurse -Force $distDir
 }
@@ -56,34 +98,45 @@ Write-Host "Directory: $distDir" -ForegroundColor Green
 Write-Host ""
 
 # Copy files
-Write-Host "[4/5] Copying files..." -ForegroundColor Yellow
+Write-Host "[5/6] Copying files..." -ForegroundColor Yellow
 
-# Executable
+# CLI executable
 Copy-Item "target\x86_64-pc-windows-msvc\release\open-cryptor.exe" -Destination $distDir
-Write-Host "  ✓ open-cryptor.exe" -ForegroundColor Gray
+Write-Host "  ok open-cryptor.exe" -ForegroundColor Gray
+
+# Command aliases
+Copy-Item "wix\ocrypt.cmd" -Destination $distDir
+Copy-Item "wix\op.cmd" -Destination $distDir
+Write-Host "  ok ocrypt.cmd, op.cmd" -ForegroundColor Gray
+
+# GUI executable (if built)
+if (Test-Path $guiExe) {
+    Copy-Item $guiExe -Destination "$distDir\OpenCryptor.exe"
+    Write-Host "  ok OpenCryptor.exe (GUI)" -ForegroundColor Gray
+}
 
 # Install scripts
 Copy-Item "installer\install.ps1" -Destination $distDir
 Copy-Item "installer\uninstall.ps1" -Destination $distDir
-Write-Host "  ✓ install.ps1" -ForegroundColor Gray
-Write-Host "  ✓ uninstall.ps1" -ForegroundColor Gray
+Write-Host "  ok install.ps1" -ForegroundColor Gray
+Write-Host "  ok uninstall.ps1" -ForegroundColor Gray
 
 # README
 if (Test-Path "README.md") {
     Copy-Item "README.md" -Destination $distDir
-    Write-Host "  ✓ README.md" -ForegroundColor Gray
+    Write-Host "  ok README.md" -ForegroundColor Gray
 }
 
 # LICENSE (if exists)
 if (Test-Path "LICENSE") {
     Copy-Item "LICENSE" -Destination $distDir
-    Write-Host "  ✓ LICENSE" -ForegroundColor Gray
+    Write-Host "  ok LICENSE" -ForegroundColor Gray
 }
 
 Write-Host ""
 
 # Create ZIP and MSI packages
-Write-Host "[5/5] Creating packages..." -ForegroundColor Yellow
+Write-Host "[6/6] Creating packages..." -ForegroundColor Yellow
 
 # ZIP package
 $zipPath = "$releaseDir\OpenCryptor-$version-windows-x64.zip"
@@ -91,21 +144,23 @@ if (Test-Path $zipPath) {
     Remove-Item $zipPath
 }
 Compress-Archive -Path $distDir -DestinationPath $zipPath
-Write-Host "  ✓ ZIP: $zipPath" -ForegroundColor Gray
+Write-Host "  ok ZIP: $zipPath" -ForegroundColor Gray
 
 # MSI package (requires WiX Toolset)
 $msiPath = "target\wix\open-cryptor-$version-x86_64.msi"
 if (-not $SkipMsi) {
     if (Test-Path $wixBinPath) {
         Write-Host "  Generating MSI package..." -ForegroundColor Gray
-        $env:ErrorActionPreference = "SilentlyContinue"
+        $prevEAP = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
         cargo wix --nocapture -b $wixBinPath 2>&1 | Out-Null
-        $env:ErrorActionPreference = "Stop"
-        if (Test-Path $msiPath) {
+        $wixExitCode = $LASTEXITCODE
+        $ErrorActionPreference = $prevEAP
+        if (($wixExitCode -eq 0) -and (Test-Path $msiPath)) {
             Copy-Item $msiPath -Destination "$releaseDir\OpenCryptor-$version-windows-x64.msi" -Force
-            Write-Host "  ✓ MSI: $releaseDir\OpenCryptor-$version-windows-x64.msi" -ForegroundColor Gray
+            Write-Host "  ok MSI: $releaseDir\OpenCryptor-$version-windows-x64.msi" -ForegroundColor Gray
         } else {
-            Write-Host "  MSI generation failed" -ForegroundColor Yellow
+            Write-Host "  MSI generation failed (exit code $wixExitCode)" -ForegroundColor Yellow
         }
     } else {
         Write-Host "  WiX Toolset not installed, skipping MSI generation" -ForegroundColor Yellow

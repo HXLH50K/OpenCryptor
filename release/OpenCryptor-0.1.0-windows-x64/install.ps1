@@ -21,7 +21,8 @@ if ($isAdmin) {
         $InstallPath = $defaultPath
     }
     Write-Host "Admin mode: installing to $InstallPath" -ForegroundColor Green
-} else {
+}
+else {
     Write-Host "User mode: installing to $InstallPath" -ForegroundColor Yellow
     Write-Host "  (Run as admin to install to Program Files)" -ForegroundColor Gray
 }
@@ -53,6 +54,13 @@ if (-not (Test-Path $exePath)) {
 Write-Host "Copying executable..." -ForegroundColor Gray
 Copy-Item $exePath -Destination $InstallPath -Force
 
+# Create command aliases (ocrypt.cmd and op.cmd)
+Write-Host "Creating command aliases..." -ForegroundColor Gray
+$aliasContent = "@`"%~dp0open-cryptor.exe`" %*"
+Set-Content -Path (Join-Path $InstallPath "ocrypt.cmd") -Value $aliasContent -Encoding ASCII
+Set-Content -Path (Join-Path $InstallPath "op.cmd") -Value $aliasContent -Encoding ASCII
+Write-Host "Created aliases: ocrypt, op" -ForegroundColor Green
+
 # Add to PATH
 $pathScope = if ($isAdmin) { "Machine" } else { "User" }
 $currentPath = [Environment]::GetEnvironmentVariable("Path", $pathScope)
@@ -63,7 +71,8 @@ if ($currentPath -notlike "*$InstallPath*") {
     [Environment]::SetEnvironmentVariable("Path", $newPath, $pathScope)
     $env:Path = "$env:Path;$InstallPath"
     Write-Host "Added to PATH" -ForegroundColor Green
-} else {
+}
+else {
     Write-Host "Already in PATH" -ForegroundColor Green
 }
 
@@ -76,7 +85,8 @@ Write-Host "Install path: $InstallPath" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "Usage examples:" -ForegroundColor Yellow
 Write-Host "  open-cryptor --help" -ForegroundColor White
-Write-Host "  open-cryptor decrypt -i file.crypto" -ForegroundColor White
-Write-Host "  open-cryptor encrypt -i file.txt -o file.ocrypto" -ForegroundColor White
+Write-Host "  open-cryptor decrypt file.crypto" -ForegroundColor White
+Write-Host "  ocrypt d file.crypto -p password" -ForegroundColor White
+Write-Host "  op file.crypto" -ForegroundColor White
 Write-Host ""
 Write-Host "Note: Restart your terminal for PATH changes to take effect" -ForegroundColor Gray

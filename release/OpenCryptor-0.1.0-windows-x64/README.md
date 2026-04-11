@@ -1,6 +1,8 @@
 # OpenCryptor
 
-**兼容 MacPaw Encrypto 的跨平台 .crypto 文件解密工具**
+> [中文文档](README.zh-CN.md)
+
+**Cross-platform encryption/decryption tool compatible with MacPaw Encrypto `.crypto` files**
 
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -8,134 +10,82 @@
 
 ---
 
-## 简介
+## Why OpenCryptor?
 
-OpenCryptor 是一个开源的命令行工具，用于解密由 [MacPaw Encrypto](https://macpaw.com/encrypto) 创建的 `.crypto` 加密文件。
+- **Cross-platform** — Encrypto only supports macOS/Windows; OpenCryptor runs anywhere Rust compiles
+- **CLI + GUI** — Scriptable command-line tool with an optional graphical interface
+- **Smart mode** — Just pass a file: auto-detects whether to show info or decrypt
+- **Fast** — 800 MiB/s decrypt speed, 3.68 GB file in 5 seconds, ~4 MB memory
+- **Open source** — Fully auditable encryption implementation
 
-### 为什么需要这个工具？
-
-- **跨平台**: Encrypto 官方只支持 macOS 和 Windows，OpenCryptor 可在任何支持 Rust 的平台上运行
-- **命令行友好**: 支持脚本化和批量处理
-- **开源透明**: 完全开源，可审计加密实现
-
----
-
-## 安装
-
-### 从源码编译
+## Quick Start
 
 ```bash
-# 克隆仓库
-git clone https://github.com/your-username/open-cryptor.git
-cd open-cryptor
+# View file info (no password needed)
+open-cryptor file.crypto
 
-# 编译
-cargo build --release
+# Decrypt
+open-cryptor file.crypto -p password
 
-# 可执行文件位于 target/release/open-cryptor
+# Encrypt
+open-cryptor e secret.pdf -o secret.ocrypto -p password
 ```
 
-### 依赖
-
-- Rust 1.70+
-- 无其他外部依赖
-
----
-
-## 使用方法
-
-### 查看文件信息
+Short aliases after installation: `ocrypt`, `op`
 
 ```bash
-open-cryptor info <file.crypto>
+op file.crypto -p password      # shortest form
 ```
 
-显示文件的加密参数和密码提示（无需密码）。
+## Compatibility
 
-### 验证密码
+| Operation | Supported |
+|-----------|:---------:|
+| Encrypto → OpenCryptor (decrypt) | ✅ |
+| OpenCryptor → OpenCryptor | ✅ |
+| OpenCryptor → Encrypto | ❌ |
 
-```bash
-open-cryptor verify <file.crypto> -p <password>
-```
+> `.ocrypto` files created by OpenCryptor cannot be opened by MacPaw Encrypto (one-way compatibility by design).
+(Yeah, I tried but can't. So let's leave it at that.)
 
-验证密码是否正确。
+## Documentation
 
-### 列出文件内容
+| Document | Description |
+|----------|-------------|
+| **[Installation](docs/installation.md)** | Download, install, set up aliases |
+| **[Usage Guide](docs/usage.md)** | Decrypt, encrypt, batch processing, all options |
+| **[Building from Source](docs/building.md)** | Compile CLI and GUI, project structure |
+| [Design Document](docs/design-doc.md) | File format specification and architecture |
+| [CLI Design](docs/cli-design.md) | Detailed CLI interface design |
+| [Development TODO](docs/TODO.md) | Roadmap and task tracking |
+| [GPU Research](docs/gpu-acceleration-research.md) | GPU acceleration analysis |
 
-```bash
-open-cryptor list <file.crypto> -p <password>
-```
+## Features
 
-显示加密文件中包含的文件列表。
+| Feature | Status |
+|---------|:------:|
+| AES-128/192/256-CBC encrypt & decrypt | ✅ |
+| PBKDF2-HMAC-SHA256 key derivation | ✅ |
+| HMAC integrity verification | ✅ |
+| Zlib compression | ✅ |
+| Streaming large file processing | ✅ |
+| Batch file processing with glob | ✅ |
+| Smart subcommand detection | ✅ |
+| Password file (`-P`) | ✅ |
+| GUI with drag & drop | ✅ |
 
-### 解密文件
+## Performance
 
-```bash
-open-cryptor decrypt <file.crypto> -p <password> -o <output_dir>
-```
+| Metric | Value |
+|--------|-------|
+| Decrypt speed | **800 MiB/s** |
+| 3.68 GB file | **5-6 seconds** |
+| Memory usage | **~4 MB** |
 
-解密文件到指定目录。
-
----
-
-## 支持的功能
-
-| 功能 | 状态 |
-|------|------|
-| AES-128-CBC 解密 | ✅ 支持 |
-| AES-192-CBC 解密 | ⏳ 计划中 |
-| AES-256-CBC 解密 | ⏳ 计划中 |
-| 密码验证 | ✅ 支持 |
-| 加密目录解析 | ✅ 支持 |
-| Zlib 解压缩 | ✅ 支持 |
-| HMAC 验证 | ⏳ 计划中 |
-| 多文件归档 | ⏳ 计划中 |
-| 流式大文件处理 | ⏳ 计划中 |
-
----
-
-## 技术细节
-
-### 加密格式
-
-OpenCryptor 实现了 MacPaw Encrypto 的文件格式：
-
-- **Magic Header**: `MPE1` (4 bytes)
-- **Locator**: 包含目录位置、Salt、Flags 等元数据
-- **密钥派生**: PBKDF2-HMAC-SHA256 (4096 迭代)
-- **加密算法**: AES-CBC (128/192/256 位)
-- **压缩**: Zlib (可选)
-
-详细格式说明请参考 [design doc.md](design doc.md)。
-
----
-
-## 开发状态
-
-当前处于 **Phase 1 (CLI 原型)** 已完成，正在进入 **Phase 2 (完整解密库)**。
-
-详细开发计划请参考 [TODO.md](TODO.md)。
-
-### 已知限制
-
-- 大文件解密时内存占用较高（计划在 Phase 2 优化）
-- CPU 利用率未达到最优（计划调查和优化）
-
----
-
-## 许可证
+## License
 
 MIT License
 
----
+## Disclaimer
 
-## 致谢
-
-- [MacPaw Encrypto](https://macpaw.com/encrypto) - 原始文件格式
-- Rust 加密库生态系统
-
----
-
-## 免责声明
-
-本项目仅用于合法目的。请确保您有权解密目标文件。开发者不对任何滥用行为负责。
+This project is for legitimate use only. Ensure you have the right to decrypt target files. The developers are not responsible for any misuse.
