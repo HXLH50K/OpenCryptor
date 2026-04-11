@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-简单的文件复制测试 - 用于对比内存占用
+Simple file copy test - to compare memory usage
 """
 import sys
 import time
 
 
 def copy_file_simple(src, dst):
-    """使用简单的方式复制文件"""
+    """Copy file using simple method"""
     with open(src, "rb") as fin:
         with open(dst, "wb") as fout:
             while True:
@@ -18,10 +18,10 @@ def copy_file_simple(src, dst):
 
 
 def copy_file_unbuffered(src, dst):
-    """使用无缓冲方式复制文件"""
+    """Copy file using unbuffered method"""
     import os
 
-    # 使用较大的缓冲区但手动控制
+    # Use larger buffer with manual control
     BUFFER_SIZE = 1024 * 1024  # 1 MB
 
     with open(src, "rb", buffering=0) as fin:
@@ -31,23 +31,23 @@ def copy_file_unbuffered(src, dst):
                 if not chunk:
                     break
                 fout.write(chunk)
-                # 强制刷新
+                # Force flush
                 fout.flush()
                 os.fsync(fout.fileno())
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 3:
-        print(f"用法: python {sys.argv[0]} <源文件> <目标文件> [unbuffered]")
+        print(f"Usage: python {sys.argv[0]} <source> <destination> [unbuffered]")
         sys.exit(1)
 
     src = sys.argv[1]
     dst = sys.argv[2]
     unbuffered = len(sys.argv) > 3 and sys.argv[3] == "unbuffered"
 
-    print(f"复制: {src} -> {dst}")
-    print(f"模式: {'无缓冲' if unbuffered else '标准'}")
-    print("请监控任务管理器中 python.exe 的内存占用...")
+    print(f"Copy: {src} -> {dst}")
+    print(f"Mode: {'unbuffered' if unbuffered else 'standard'}")
+    print("Monitor python.exe memory usage in Task Manager...")
     print()
 
     start = time.time()
@@ -58,4 +58,4 @@ if __name__ == "__main__":
         copy_file_simple(src, dst)
 
     elapsed = time.time() - start
-    print(f"\n完成! 耗时: {elapsed:.2f} 秒")
+    print(f"\nDone! Elapsed: {elapsed:.2f} s")

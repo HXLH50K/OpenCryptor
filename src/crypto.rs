@@ -1,6 +1,6 @@
-//! 加密模块
+//! Crypto module
 //!
-//! 包含 PBKDF2 密钥派生、AES-CBC 加解密、HMAC 验证
+//! Contains PBKDF2 key derivation, AES-CBC encryption/decryption, HMAC verification
 
 use aes::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
 use hmac::{Hmac, Mac};
@@ -19,7 +19,7 @@ type Aes192CbcEnc = cbc::Encryptor<aes::Aes192>;
 type Aes256CbcEnc = cbc::Encryptor<aes::Aes256>;
 type HmacSha256 = Hmac<Sha256>;
 
-/// 使用 PBKDF2-HMAC-SHA256 派生 Master Key
+/// Derive master key using PBKDF2-HMAC-SHA256 Master Key
 pub fn derive_master_key(password: &str, salt: &[u8; 16], key_bits: u16) -> Vec<u8> {
     let key_len = (key_bits / 8) as usize;
     let mut key = vec![0u8; key_len];
@@ -34,15 +34,15 @@ pub fn derive_master_key(password: &str, salt: &[u8; 16], key_bits: u16) -> Vec<
     key
 }
 
-/// 使用 AES-CBC 解密数据 (Zero IV, No Padding)
+/// AES-CBC decryption (Zero IV, No Padding)
 ///
-/// 用于解密 Master Key 加密的数据 (如 Locator 中的字段)
+/// Used to decrypt data encrypted with master key (e.g., locator fields)
 pub fn aes_decrypt_zero_iv_no_padding(key: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>> {
     let iv = [0u8; 16];
     aes_decrypt_no_padding(key, &iv, ciphertext)
 }
 
-/// 使用 AES-CBC 解密数据 (带 PKCS7 padding)
+/// AES-CBC decryption (with PKCS7 padding)
 pub fn aes_decrypt(key: &[u8], iv: &[u8; 16], ciphertext: &[u8]) -> Result<Vec<u8>> {
     let mut buffer = ciphertext.to_vec();
     
@@ -75,24 +75,24 @@ pub fn aes_decrypt(key: &[u8], iv: &[u8; 16], ciphertext: &[u8]) -> Result<Vec<u
     }
 }
 
-/// 使用 AES-CBC 解密数据 (无 padding)
+/// AES-CBC decryption (no padding)
 ///
-/// 原版 ENCryptor 在解密 Locator 字段和 Session Key Block 时使用无 padding 模式
+/// Original ENCryptor uses no-padding mode when decrypting locator fields and session key blocks
 pub fn aes_decrypt_no_padding(key: &[u8], iv: &[u8; 16], ciphertext: &[u8]) -> Result<Vec<u8>> {
     let mut buffer = ciphertext.to_vec();
     aes_decrypt_no_padding_inplace(key, iv, &mut buffer)?;
     Ok(buffer)
 }
 
-/// 使用 AES-CBC 原地解密数据 (无 padding, 零拷贝)
+/// AES-CBC in-place decryption (no padding, zero-copy)
 ///
-/// 直接在缓冲区中解密，避免内存分配
+/// Decrypts directly in buffer, avoiding memory allocation
 pub fn aes_decrypt_no_padding_inplace(key: &[u8], iv: &[u8; 16], buffer: &mut [u8]) -> Result<()> {
     use aes::cipher::block_padding::NoPadding;
     
     if buffer.len() % 16 != 0 {
         return Err(CryptoError::InvalidFormat(
-            "Buffer length must be multiple of 16".to_string()
+            "Buffer length must be a multiple of 16".to_string()
         ));
     }
     
@@ -121,10 +121,10 @@ pub fn aes_decrypt_no_padding_inplace(key: &[u8], iv: &[u8; 16], buffer: &mut [u
     Ok(())
 }
 
-/// 验证密码是否正确 (当 encryptDirectory = YES)
+/// Verify password (when encryptDirectory = YES)
 ///
-/// 解密 32 字节: [directoryPosition, directorySize, reserved1, reserved2]
-/// 然后验证 reserved1 XOR reserved2 == PASSWORD_CHECK_MAGIC
+/// Decrypt 32 bytes: [directoryPosition, directorySize, reserved1, reserved2]
+/// Then verify reserved1 XOR reserved2 == PASSWORD_CHECK_MAGIC
 pub fn verify_password_with_directory(
     master_key: &[u8],
     dir_pos_encrypted: u64,
@@ -132,7 +132,7 @@ pub fn verify_password_with_directory(
     reserved1_encrypted: u64,
     reserved2_encrypted: u64,
 ) -> Result<(bool, u64, u64)> {
-    // 合并为 32 字节密文块
+    // Combine into 32-byte ciphertext block
     let mut ciphertext = [0u8; 32];
     ciphertext[0..8].copy_from_slice(&dir_pos_encrypted.to_le_bytes());
     ciphertext[8..16].copy_from_slice(&dir_size_encrypted.to_le_bytes());
@@ -155,9 +155,9 @@ pub fn verify_password_with_directory(
     Ok((is_valid, dir_pos, dir_size))
 }
 
-/// 验证密码是否正确 (当 encryptDirectory = NO)
+/// Verify password (when encryptDirectory = NO)
 ///
-/// 只解密 16 字节: [reserved1, reserved2]
+/// Only decrypt 16 bytes: [reserved1, reserved2]
 pub fn verify_password_without_directory(
     master_key: &[u8],
     reserved1_encrypted: u64,
@@ -179,27 +179,27 @@ pub fn verify_password_without_directory(
     Ok((r1 ^ r2) == PASSWORD_CHECK_MAGIC)
 }
 
-/// Session Key Block 结构
+/// Session key block structure
 /// 
-/// 包含用于加密文件数据的实际密钥和 IV
+/// Contains the actual key and IV used for file data encryption
 #[derive(Debug, Clone)]
 pub struct SessionKeyBlock {
-    /// HMAC Key (16 bytes)
+    /// HMAC key (16 bytes)
     pub hmac_key: [u8; 16],
     /// IV for file data encryption (16 bytes)
     pub iv: [u8; 16],
-    /// Session Key (长度取决于 AES 密钥长度)
+    /// Session key (length depends on AES key length)
     pub session_key: Vec<u8>,
 }
 
 impl SessionKeyBlock {
-    /// 从加密的 Session Key Block 解密 (有 HMAC)
+    /// Decrypt from encrypted session key block (with HMAC)
     ///
-    /// 结构: [HMAC Key (16)] + [IV (16)] + [Session Key (keySize)]
+    /// Structure: [HMAC key (16)] + [IV (16)] + [session key (key_len)]
     pub fn decrypt_with_hmac(master_key: &[u8], encrypted_block: &[u8]) -> Result<Self> {
         let decrypted = aes_decrypt_zero_iv_no_padding(master_key, encrypted_block)?;
         
-        let expected_len = 16 + 16 + master_key.len(); // HMAC + IV + Key
+        let expected_len = 16 + 16 + master_key.len(); // HMAC key + IV + session key
         if decrypted.len() < expected_len {
             return Err(CryptoError::InvalidFormat(
                 format!("Session key block too short: {} bytes, expected {}", decrypted.len(), expected_len)
@@ -220,13 +220,13 @@ impl SessionKeyBlock {
         })
     }
     
-    /// 从加密的 Session Key Block 解密 (无 HMAC)
+    /// Decrypt from encrypted session key block (without HMAC)
     ///
-    /// 结构: [IV (16)] + [Session Key (keySize)]
+    /// Structure: [IV (16)] + [session key (key_len)]
     pub fn decrypt_without_hmac(master_key: &[u8], encrypted_block: &[u8]) -> Result<Self> {
         let decrypted = aes_decrypt_zero_iv_no_padding(master_key, encrypted_block)?;
         
-        let expected_len = 16 + master_key.len(); // IV + Key
+        let expected_len = 16 + master_key.len(); // IV + session key
         if decrypted.len() < expected_len {
             return Err(CryptoError::InvalidFormat(
                 format!("Session key block too short: {} bytes, expected {}", decrypted.len(), expected_len)
@@ -238,14 +238,14 @@ impl SessionKeyBlock {
         let session_key = decrypted[16..16 + master_key.len()].to_vec();
         
         Ok(Self {
-            hmac_key: [0u8; 16], // 无 HMAC 时不使用
+            hmac_key: [0u8; 16], // Not used when HMAC is disabled
             iv,
             session_key,
         })
     }
 }
 
-/// 使用 HMAC-SHA256 验证数据完整性
+/// Verify data integrity using HMAC-SHA256
 pub fn verify_hmac(key: &[u8], data: &[u8], expected_hmac: &[u8]) -> Result<bool> {
     let mut mac = HmacSha256::new_from_slice(key)
         .map_err(|e| CryptoError::InvalidFormat(e.to_string()))?;
@@ -255,7 +255,7 @@ pub fn verify_hmac(key: &[u8], data: &[u8], expected_hmac: &[u8]) -> Result<bool
     Ok(mac.verify_slice(expected_hmac).is_ok())
 }
 
-/// 计算 HMAC-SHA256
+/// Compute HMAC-SHA256
 pub fn compute_hmac(key: &[u8], data: &[u8]) -> Result<[u8; 32]> {
     let mut mac = HmacSha256::new_from_slice(key)
         .map_err(|e| CryptoError::InvalidFormat(e.to_string()))?;
@@ -268,21 +268,21 @@ pub fn compute_hmac(key: &[u8], data: &[u8]) -> Result<[u8; 32]> {
     Ok(output)
 }
 
-/// 生成随机 Salt
+/// Generate random salt
 pub fn generate_salt() -> [u8; 16] {
     rand::thread_rng().gen()
 }
 
-/// 生成随机 IV
+/// Generate random IV
 pub fn generate_iv() -> [u8; 16] {
     rand::thread_rng().gen()
 }
 
-/// 使用 AES-CBC 加密数据 (带 PKCS7 padding)
+/// AES-CBC encryption (with PKCS7 padding)
 pub fn aes_encrypt(key: &[u8], iv: &[u8; 16], plaintext: &[u8]) -> Result<Vec<u8>> {
     use aes::cipher::block_padding::Pkcs7;
     
-    // 计算需要的缓冲区大小 (包含 padding)
+    // Calculate required buffer size (including padding)
     let block_size = 16;
     let padded_len = ((plaintext.len() / block_size) + 1) * block_size;
     let mut buffer = vec![0u8; padded_len];
@@ -317,13 +317,13 @@ pub fn aes_encrypt(key: &[u8], iv: &[u8; 16], plaintext: &[u8]) -> Result<Vec<u8
     }
 }
 
-/// 使用 AES-CBC 加密数据 (无 padding，要求数据长度是 16 的倍数)
+/// AES-CBC encryption (no padding, requires data length to be a multiple of 16)
 pub fn aes_encrypt_no_padding(key: &[u8], iv: &[u8; 16], plaintext: &[u8]) -> Result<Vec<u8>> {
     use aes::cipher::block_padding::NoPadding;
     
     if plaintext.len() % 16 != 0 {
         return Err(CryptoError::InvalidFormat(
-            "Plaintext length must be multiple of 16".to_string()
+            "Plaintext length must be a multiple of 16".to_string()
         ));
     }
     
@@ -357,14 +357,14 @@ pub fn aes_encrypt_no_padding(key: &[u8], iv: &[u8; 16], plaintext: &[u8]) -> Re
     Ok(buffer)
 }
 
-/// 使用 AES-CBC 加密数据 (Zero IV, 无 padding)
+/// AES-CBC encryption (zero IV, no padding)
 pub fn aes_encrypt_zero_iv_no_padding(key: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
     let iv = [0u8; 16];
     aes_encrypt_no_padding(key, &iv, plaintext)
 }
 
 impl SessionKeyBlock {
-    /// 生成新的 Session Key Block (用于加密)
+    /// Generate new session key block (for encryption)
     pub fn generate(key_size: usize, use_hmac: bool) -> Self {
         let mut rng = rand::thread_rng();
         
@@ -385,9 +385,9 @@ impl SessionKeyBlock {
         }
     }
     
-    /// 加密 Session Key Block
+    /// Encrypt session key block
     pub fn encrypt(&self, master_key: &[u8], use_hmac: bool) -> Result<Vec<u8>> {
-        // 构建明文块: [HMAC Key (16)] + [IV (16)] + [Session Key]
+        // Build plaintext block: [HMAC key (16)] + [IV (16)] + [session key]
         let mut plaintext = Vec::new();
         
         if use_hmac {
@@ -396,21 +396,21 @@ impl SessionKeyBlock {
         plaintext.extend_from_slice(&self.iv);
         plaintext.extend_from_slice(&self.session_key);
         
-        // Pad to 16-byte boundary
+        // Pad to 16-byte alignment
         let padding_needed = (16 - (plaintext.len() % 16)) % 16;
         if padding_needed > 0 {
             plaintext.resize(plaintext.len() + padding_needed, 0);
         }
         
-        // 使用 Zero IV 加密
+        // Encrypt with zero IV
         aes_encrypt_zero_iv_no_padding(master_key, &plaintext)
     }
 }
 
-/// 生成密码验证字段
+/// Generate password verification fields
 ///
-/// 返回 (encrypted_reserved1, encrypted_reserved2)
-/// 解密后验证: (r1 ^ r2) == PASSWORD_CHECK_MAGIC
+/// Returns (encrypted_reserved1, encrypted_reserved2)
+/// Verify after decryption: (r1 ^ r2) == PASSWORD_CHECK_MAGIC
 pub fn generate_password_check_fields(master_key: &[u8], encrypt_directory: bool) -> Result<(u64, u64, u64, u64)> {
     let mut rng = rand::thread_rng();
     let seed: u64 = rng.gen();
@@ -418,11 +418,11 @@ pub fn generate_password_check_fields(master_key: &[u8], encrypt_directory: bool
     let reserved2 = seed;
     
     if encrypt_directory {
-        // 占位符：加密时目录位置和大小需要后续填入
-        // 这里返回未加密的值，实际写入时需要加密
+        // Placeholder：Directory position and size will be filled in later during encryption
+        // Returns unencrypted values here; actual values are encrypted when written
         Ok((0, 0, reserved1, reserved2))
     } else {
-        // 只加密 reserved1 和 reserved2
+        // Only encrypt reserved1 and reserved2
         let mut plaintext = [0u8; 16];
         plaintext[0..8].copy_from_slice(&reserved1.to_le_bytes());
         plaintext[8..16].copy_from_slice(&reserved2.to_le_bytes());
@@ -436,9 +436,9 @@ pub fn generate_password_check_fields(master_key: &[u8], encrypt_directory: bool
     }
 }
 
-/// 加密目录位置信息和密码验证字段
+/// Encrypt directory location info and password verification fields
 ///
-/// 加密 32 字节: [dir_pos, dir_size, reserved1, reserved2]
+/// Encrypt 32 bytes: [dir_pos, dir_size, reserved1, reserved2]
 pub fn encrypt_directory_location(
     master_key: &[u8],
     dir_pos: u64,

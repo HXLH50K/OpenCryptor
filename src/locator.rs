@@ -1,10 +1,10 @@
-//! Directory Locator 解析模块
+//! Directory locator parsing module
 //! 
-//! Locator 位于 .crypto 文件末尾，包含:
-//! - Salt (用于密钥派生)
+//! Locator at end of .crypto file, contains:
+//! - Salt (for key derivation)
 //! - Password Hint
-//! - Flags (加密选项)
-//! - Directory 位置和大小
+//! - Flags (encryption options)
+//! - Directory position and size
 
 use std::io::{Read, Seek, SeekFrom};
 use byteorder::{LittleEndian, ReadBytesExt};
@@ -12,31 +12,31 @@ use byteorder::{LittleEndian, ReadBytesExt};
 use crate::constants::*;
 use crate::error::{CryptoError, Result};
 
-/// Directory Locator 结构
+/// Directory locator structure
 #[derive(Debug, Clone)]
 pub struct Locator {
-    /// 版本号 (通常为 0x00000100 = v1.0)
+    /// Version (usually 0x00000100 = v1.0)
     pub version: u32,
-    /// Central Directory 在文件中的偏移位置
+    /// Central directory offset in file
     pub directory_position: u64,
-    /// Central Directory 的大小
+    /// Central directory size
     pub directory_size: u64,
-    /// 密码验证字段1 (加密后)
+    /// Password verification field 1 (encrypted)
     pub reserved1: u64,
-    /// 密码验证字段2 (加密后)
+    /// Password verification field 2 (encrypted)
     pub reserved2: u64,
-    /// 功能标志
+    /// Feature flags
     pub flags: u32,
     /// Master Salt (16 bytes)
     pub salt: [u8; 16],
-    /// 密码提示
+    /// Password hint
     pub hint: String,
 }
 
 impl Locator {
-    /// 从文件读取 Locator
+    /// Read locator from file
     pub fn from_reader<R: Read + Seek>(reader: &mut R) -> Result<Self> {
-        // 1. 读取文件末尾的 Locator Size
+        // 1. Read locator size from end of file
         reader.seek(SeekFrom::End(-8))?;
         
         let mut size_tag = [0u8; 4];
@@ -50,10 +50,10 @@ impl Locator {
         
         let locator_size = reader.read_u32::<LittleEndian>()? as i64;
         
-        // 2. 跳转到 Locator 开始位置
+        // 2. Seek to locator start
         reader.seek(SeekFrom::End(-locator_size))?;
         
-        // 3. 验证 HLCT 标签
+        // 3. Validate HLCT tag
         let mut locator_tag = [0u8; 4];
         reader.read_exact(&mut locator_tag)?;
         
@@ -63,7 +63,7 @@ impl Locator {
             ));
         }
         
-        // 4. 解析各字段
+        // 4. Parse fields
         let mut locator = Locator {
             version: 0,
             directory_position: 0,
@@ -75,7 +75,7 @@ impl Locator {
             hint: String::new(),
         };
         
-        // 读取到末尾 -8 位置 (DLSZ 之前)
+        // Read up to -8 position (before DLSZ)
         let end_pos = reader.seek(SeekFrom::End(-8))?;
         let mut current_pos = reader.seek(SeekFrom::End(-locator_size + 4))?;
         
@@ -108,8 +108,7 @@ impl Locator {
                     locator.hint = String::from_utf8(hint_bytes)?;
                 }
                 _ => {
-                    // 未知标签，尝试跳过
-                    // 读取下一个可能的长度字段
+                    // Unknown tag, skip
                 }
             }
             
@@ -119,37 +118,37 @@ impl Locator {
         Ok(locator)
     }
     
-    /// 获取 AES 密钥长度 (bits)
+    /// Get AES key length (bits)
     pub fn aes_key_bits(&self) -> u16 {
         match (self.flags >> 8) & 0xFF {
             0x01 => 128,
             0x02 => 192,
             0x03 => 256,
-            _ => 128, // 默认 AES-128
+            _ => 128, // Default AES-128
         }
     }
     
-    /// 是否启用文件加密
+    /// Whether file encryption is enabled
     pub fn encrypt_files(&self) -> bool {
         self.flags & FLAG_ENCRYPT_FILES != 0
     }
     
-    /// 是否启用目录加密
+    /// Whether directory encryption is enabled
     pub fn encrypt_directory(&self) -> bool {
         self.flags & FLAG_ENCRYPT_DIRECTORY != 0
     }
     
-    /// 是否启用文件 HMAC
+    /// Whether file HMAC is enabled
     pub fn hmac_files(&self) -> bool {
         self.flags & FLAG_HMAC_FILES != 0
     }
     
-    /// 是否启用目录 HMAC
+    /// Whether directory HMAC is enabled
     pub fn hmac_directory(&self) -> bool {
         self.flags & FLAG_HMAC_DIRECTORY != 0
     }
     
-    /// 是否启用压缩
+    /// Whether compression is enabled
     pub fn compress_files(&self) -> bool {
         self.flags & FLAG_COMPRESS_FILES != 0
     }
@@ -165,8 +164,8 @@ impl std::fmt::Display for Locator {
         writeln!(f, "  - AES Key: {}-bit", self.aes_key_bits())?;
         writeln!(f, "  - Encrypt Files: {}", self.encrypt_files())?;
         writeln!(f, "  - Encrypt Directory: {}", self.encrypt_directory())?;
-        writeln!(f, "  - HMAC Files: {}", self.hmac_files())?;
-        writeln!(f, "  - HMAC Directory: {}", self.hmac_directory())?;
+        writeln!(f, "  - File HMAC: {}", self.hmac_files())?;
+        writeln!(f, "  - Directory HMAC: {}", self.hmac_directory())?;
         writeln!(f, "  - Compress: {}", self.compress_files())?;
         writeln!(f, "Salt: {:02X?}", self.salt)?;
         writeln!(f, "Hint: \"{}\"", self.hint)?;

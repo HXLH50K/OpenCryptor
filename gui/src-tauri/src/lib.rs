@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use tauri::{AppHandle, Emitter};
 
-/// 文件信息返回结构
+/// File info response structure
 #[derive(Serialize)]
 pub struct FileInfo {
     pub hint: String,
@@ -18,7 +18,7 @@ pub struct FileInfo {
     pub hmac_files: bool,
 }
 
-/// 文件条目信息
+/// File entry info
 #[derive(Serialize)]
 pub struct FileEntryInfo {
     pub name: String,
@@ -27,7 +27,7 @@ pub struct FileEntryInfo {
     pub compressed_size: u64,
 }
 
-/// 解密结果
+/// Decryption result
 #[derive(Serialize, Clone)]
 pub struct DecryptResult {
     pub success: bool,
@@ -35,7 +35,7 @@ pub struct DecryptResult {
     pub error: Option<String>,
 }
 
-/// 进度事件数据
+/// Progress event data
 #[derive(Clone, Serialize)]
 pub struct ProgressPayload {
     pub current: u64,
@@ -44,7 +44,7 @@ pub struct ProgressPayload {
     pub percent: f64,
 }
 
-/// 读取 .crypto 文件信息（无需密码）
+/// Read .crypto file info (no password needed)
 #[tauri::command]
 fn cmd_get_file_info(path: String) -> Result<FileInfo, String> {
     let (hint, locator) = read_hint(&path).map_err(|e| format!("{:?}", e))?;
@@ -59,7 +59,7 @@ fn cmd_get_file_info(path: String) -> Result<FileInfo, String> {
     })
 }
 
-/// 验证密码是否正确
+/// Verify password correctness
 #[tauri::command]
 fn cmd_verify_password(path: String, password: String) -> Result<bool, String> {
     match ArchiveDecryptor::open(&path, &password) {
@@ -69,7 +69,7 @@ fn cmd_verify_password(path: String, password: String) -> Result<bool, String> {
     }
 }
 
-/// 列出文件内容
+/// List file contents
 #[tauri::command]
 fn cmd_list_files(path: String, password: String) -> Result<Vec<FileEntryInfo>, String> {
     let mut decryptor = ArchiveDecryptor::open(&path, &password)
@@ -86,7 +86,7 @@ fn cmd_list_files(path: String, password: String) -> Result<Vec<FileEntryInfo>, 
     }).collect())
 }
 
-/// 解密文件（异步版本，在后台线程执行）
+/// Decrypt file (async, runs in background thread)
 #[tauri::command]
 async fn cmd_decrypt_file(
     app: AppHandle,
@@ -94,7 +94,7 @@ async fn cmd_decrypt_file(
     password: String,
     output_dir: String,
 ) -> Result<DecryptResult, String> {
-    // 使用 spawn_blocking 在后台线程执行 CPU 密集型任务
+    // Use spawn_blocking to run CPU-intensive task in background thread
     let result = tauri::async_runtime::spawn_blocking(move || {
         let mut decryptor = match ArchiveDecryptor::open(&path, &password) {
             Ok(d) => d,
@@ -105,10 +105,10 @@ async fn cmd_decrypt_file(
             },
         };
         
-        // 获取总大小用于进度估算
+        // Get total size for progress estimation
         let total_size = decryptor.get_total_encrypted_size().unwrap_or(0);
         
-        // 获取文件列表
+        // Get file list
         let entries = match decryptor.list_files() {
             Ok(e) => e,
             Err(e) => return DecryptResult {
@@ -122,9 +122,9 @@ async fn cmd_decrypt_file(
         let mut extracted_files = Vec::new();
         let mut processed: u64 = 0;
         
-        // 逐个文件解密，发送进度
+        // Decrypt files one by one, sending progress
         for entry in &entries {
-            // 发送进度
+            // Send progress
             let percent = if total_size > 0 {
                 (processed as f64 / total_size as f64) * 100.0
             } else {
@@ -138,7 +138,7 @@ async fn cmd_decrypt_file(
                 percent,
             });
             
-            // 解密文件
+            // Decrypt file
             match decryptor.extract_file_with_progress(&entry, &output_path, false) {
                 Ok(path) => {
                     extracted_files.push(path.display().to_string());
@@ -155,11 +155,11 @@ async fn cmd_decrypt_file(
             processed += entry.encrypted_size;
         }
         
-        // 发送完成进度
+        // Send done progress
         let _ = app.emit("decrypt-progress", ProgressPayload {
             current: total_size,
             total: total_size,
-            filename: "完成".to_string(),
+            filename: "Done".to_string(),
             percent: 100.0,
         });
         

@@ -1,6 +1,6 @@
-//! OpenCryptor 加密解密库
+//! OpenCryptor encryption/decryption library
 //!
-//! 提供 MacPaw Encrypto .crypto 文件格式的加密解密功能
+//! Provides encryption and decryption for MacPaw Encrypto .crypto file format
 
 pub mod archive;
 pub mod constants;

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-内存占用工具 - 用于测试在低内存环境下解密程序的行为
+Memory hog tool - for testing decryption behavior in low memory conditions
 """
 import sys
 import os
@@ -8,7 +8,7 @@ import time
 import subprocess
 
 def get_available_memory_gb():
-    """获取当前可用内存（GB）"""
+    """Get current available memory (GB)"""
     try:
         import ctypes
         
@@ -34,48 +34,48 @@ def get_available_memory_gb():
 
 def occupy_memory(leave_gb=1.0):
     """
-    占用内存，只留下指定的 GB 数
+    Occupy memory, leave only the specified GB available
     
     Args:
-        leave_gb: 要保留的可用内存（GB）
+        leave_gb: Available memory to leave (GB)
     """
     available = get_available_memory_gb()
-    print(f"当前可用内存: {available:.2f} GB")
+    print(f"Current available memory: {available:.2f} GB")
     
     if available <= leave_gb:
-        print(f"可用内存已经少于 {leave_gb} GB，无需占用")
+        print(f"Available memory already less than {leave_gb} GB, no need to occupy")
         return []
     
-    # 计算需要占用的内存
+    # Calculate memory to occupy
     to_occupy_gb = available - leave_gb
     to_occupy_mb = int(to_occupy_gb * 1024)
     
-    print(f"将占用约 {to_occupy_gb:.2f} GB 内存...")
+    print(f"Will occupy approximately {to_occupy_gb:.2f} GB of memory...")
     
-    # 每块 100 MB
+    # 100 MB per chunk
     chunk_size_mb = 100
     chunks = []
     
     for i in range(to_occupy_mb // chunk_size_mb):
         try:
-            # 分配并填充内存（确保实际占用）
+            # Allocate and fill memory (ensure actual usage)
             chunk = bytearray(chunk_size_mb * 1024 * 1024)
             for j in range(0, len(chunk), 4096):
                 chunk[j] = 1
             chunks.append(chunk)
             
             current_available = get_available_memory_gb()
-            print(f"\r已占用: {(i+1) * chunk_size_mb} MB, 剩余可用: {current_available:.2f} GB", end="", flush=True)
+            print(f"\rOccupied: {(i+1) * chunk_size_mb} MB, remaining available: {current_available:.2f} GB", end="", flush=True)
             
             if current_available <= leave_gb:
                 print()
                 break
         except MemoryError:
-            print(f"\n内存分配失败，已占用 {len(chunks) * chunk_size_mb} MB")
+            print(f"\nMemory allocation failed，Occupied {len(chunks) * chunk_size_mb} MB")
             break
     
     current_available = get_available_memory_gb()
-    print(f"\n完成！当前可用内存: {current_available:.2f} GB")
+    print(f"\nDone! Current available memory: {current_available:.2f} GB")
     
     return chunks
 
@@ -85,14 +85,14 @@ def main():
         try:
             leave_gb = float(sys.argv[1])
         except ValueError:
-            print(f"用法: python {sys.argv[0]} [保留的GB数]")
-            print(f"示例: python {sys.argv[0]} 1.5")
+            print(f"Usage: python {sys.argv[0]} [GB_to_leave]")
+            print(f"Example: python {sys.argv[0]} 1.5")
             sys.exit(1)
     
     print("=" * 60)
-    print("内存占用测试工具")
+    print("Memory occupation test tool")
     print("=" * 60)
-    print(f"目标: 保留 {leave_gb} GB 可用内存")
+    print(f"Target: leave {leave_gb} GB available memory")
     print()
     
     chunks = occupy_memory(leave_gb)
@@ -102,22 +102,22 @@ def main():
     
     print()
     print("=" * 60)
-    print("内存已占用，现在请在另一个终端运行解密命令：")
+    print("Memory occupied. Now run decryption command in another terminal:")
     print()
     print("  cargo run --release -- decrypt 120554A.crypto -p 25788011 -o ./output")
     print()
-    print("按 Ctrl+C 释放内存并退出...")
+    print("Press Ctrl+C to release memory and exit...")
     print("=" * 60)
     
     try:
         while True:
             time.sleep(1)
             current_available = get_available_memory_gb()
-            print(f"\r可用内存: {current_available:.2f} GB (按 Ctrl+C 退出)", end="", flush=True)
+            print(f"\rAvailable memory: {current_available:.2f} GB (Press Ctrl+C to exit)", end="", flush=True)
     except KeyboardInterrupt:
-        print("\n\n释放内存...")
+        print("\n\nReleasing memory...")
         chunks.clear()
-        print("内存已释放")
+        print("Memory released")
 
 if __name__ == "__main__":
     main()

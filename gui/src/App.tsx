@@ -55,7 +55,7 @@ function App() {
   const [isDecrypting, setIsDecrypting] = useState<boolean>(false);
   const [progress, setProgress] = useState<ProgressPayload | null>(null);
 
-  // 监听解密进度事件
+  // Listen for decryption progress events
   useEffect(() => {
     const unlisten = listen<ProgressPayload>("decrypt-progress", (event) => {
       setProgress(event.payload);
@@ -78,13 +78,13 @@ function App() {
       setStatus("");
       setProgress(null);
 
-      // 自动获取文件信息
+      // Auto-fetch file info
       try {
         const info = await invoke<FileInfo>("cmd_get_file_info", { path: selected });
         setFileInfo(info);
-        setStatus(`✅ 文件加载成功`);
+        setStatus(`File loaded`);
       } catch (e) {
-        setStatus(`❌ 错误: ${e}`);
+        setStatus(`Error: ${e}`);
       }
     }
   }
@@ -100,7 +100,7 @@ function App() {
 
   async function handleVerifyPassword() {
     if (!filePath || !password) {
-      setStatus("请先选择文件并输入密码");
+      setStatus("Please select a file and Enter password");
       return;
     }
 
@@ -111,31 +111,31 @@ function App() {
       });
 
       if (result) {
-        setStatus("✅ 密码正确!");
-        // 自动列出文件
+        setStatus("Password correct!");
+        // Auto-list files
         const files = await invoke<FileEntryInfo[]>("cmd_list_files", {
           path: filePath,
           password: password,
         });
         setFileList(files);
       } else {
-        setStatus("❌ 密码错误!");
+        setStatus("Invalid password!");
         setFileList([]);
       }
     } catch (e) {
-      setStatus(`❌ 错误: ${e}`);
+      setStatus(`Error: ${e}`);
     }
   }
 
   async function handleDecrypt() {
     if (!filePath || !password || !outputDir) {
-      setStatus("请填写所有必填项");
+      setStatus("Please fill in all required fields");
       return;
     }
 
     setIsDecrypting(true);
     setProgress(null);
-    setStatus("🔄 正在解密...");
+    setStatus("Decrypting...");
 
     try {
       const result = await invoke<DecryptResult>("cmd_decrypt_file", {
@@ -147,12 +147,12 @@ function App() {
       setProgress(null);
 
       if (result.success) {
-        setStatus(`✅ 解密成功! 共 ${result.files.length} 个文件:\n${result.files.join("\n")}`);
+        setStatus(`Decryption successful! ${result.files.length} file(s):\n${result.files.join("\n")}`);
       } else {
-        setStatus(`❌ 解密失败: ${result.error}`);
+        setStatus(`Decryption failed: ${result.error}`);
       }
     } catch (e) {
-      setStatus(`❌ 错误: ${e}`);
+      setStatus(`Error: ${e}`);
     } finally {
       setIsDecrypting(false);
     }
@@ -161,48 +161,48 @@ function App() {
   return (
     <main className="container">
       <h1>🔐 OpenCryptor</h1>
-      <p className="subtitle">MacPaw Encrypto 兼容解密工具</p>
+      <p className="subtitle">MacPaw Encrypto compatible decryption tool</p>
 
       <div className="section">
-        <h2>1. 选择文件</h2>
+        <h2>1. Select File</h2>
         <div className="row">
           <input
             type="text"
-            placeholder="点击选择 .crypto 文件"
+            placeholder="Click to select .crypto file"
             value={filePath}
             readOnly
             onClick={handleSelectFile}
           />
-          <button onClick={handleSelectFile}>浏览</button>
+          <button onClick={handleSelectFile}>Browse</button>
         </div>
 
         {fileInfo && (
           <div className="file-info">
-            <p>🔑 AES-{fileInfo.aes_bits} 加密</p>
-            {fileInfo.hint && <p>💡 密码提示: "{fileInfo.hint}"</p>}
+            <p>🔑 AES-{fileInfo.aes_bits} encrypted</p>
+            {fileInfo.hint && <p>💡 Password hint: "{fileInfo.hint}"</p>}
           </div>
         )}
       </div>
 
       <div className="section">
-        <h2>2. 输入密码</h2>
+        <h2>2. Enter Password</h2>
         <div className="row">
           <input
             type="password"
-            placeholder="输入密码"
+            placeholder="Enter password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleVerifyPassword()}
           />
           <button onClick={handleVerifyPassword} disabled={!filePath || !password}>
-            验证
+            Verify
           </button>
         </div>
       </div>
 
       {fileList.length > 0 && (
         <div className="section">
-          <h2>📂 文件列表</h2>
+          <h2>📂 File List</h2>
           <div className="file-list">
             {fileList.map((file, index) => (
               <div key={index} className="file-item">
@@ -215,16 +215,16 @@ function App() {
       )}
 
       <div className="section">
-        <h2>3. 选择输出目录</h2>
+        <h2>3. Select Output Directory</h2>
         <div className="row">
           <input
             type="text"
-            placeholder="点击选择输出目录"
+            placeholder="Click to select output directory"
             value={outputDir}
             readOnly
             onClick={handleSelectOutputDir}
           />
-          <button onClick={handleSelectOutputDir}>浏览</button>
+          <button onClick={handleSelectOutputDir}>Browse</button>
         </div>
       </div>
 
@@ -234,11 +234,11 @@ function App() {
           onClick={handleDecrypt}
           disabled={!filePath || !password || !outputDir || isDecrypting}
         >
-          {isDecrypting ? "🔄 解密中..." : "🔓 开始解密"}
+          {isDecrypting ? "🔄 Decrypting..." : "🔓 Decrypt"}
         </button>
       </div>
 
-      {/* 进度条 */}
+      {/* Progress bar */}
       {progress && (
         <div className="progress-section">
           <div className="progress-bar">

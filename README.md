@@ -1,6 +1,8 @@
 # OpenCryptor
 
-**兼容 MacPaw Encrypto 的跨平台 .crypto 文件解密工具**
+> [中文文档](README.zh-CN.md)
+
+**Cross-platform encryption/decryption tool compatible with MacPaw Encrypto `.crypto` files**
 
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -8,134 +10,168 @@
 
 ---
 
-## 简介
+## Overview
 
-OpenCryptor 是一个开源的命令行工具，用于解密由 [MacPaw Encrypto](https://macpaw.com/encrypto) 创建的 `.crypto` 加密文件。
+OpenCryptor is an open-source CLI tool for encrypting and decrypting `.crypto` files created by [MacPaw Encrypto](https://macpaw.com/encrypto).
 
-### 为什么需要这个工具？
+### Why OpenCryptor?
 
-- **跨平台**: Encrypto 官方只支持 macOS 和 Windows，OpenCryptor 可在任何支持 Rust 的平台上运行
-- **命令行友好**: 支持脚本化和批量处理
-- **开源透明**: 完全开源，可审计加密实现
+- **Cross-platform**: Encrypto only supports macOS and Windows; OpenCryptor runs on any platform with Rust
+- **CLI-friendly**: Scriptable with batch processing support
+- **Open source**: Fully auditable encryption implementation
+
+### Compatibility
+
+| Operation | Supported |
+|-----------|-----------|
+| Encrypto → OpenCryptor (decrypt) | ✅ Fully supported |
+| OpenCryptor → OpenCryptor (decrypt) | ✅ Fully supported |
+| OpenCryptor → Encrypto (decrypt) | ❌ Not supported |
+
+> OpenCryptor-encrypted `.ocrypto` files cannot be decrypted by MacPaw Encrypto. This is by design (one-way compatibility).
 
 ---
 
-## 安装
+## Installation
 
-### 从源码编译
+### Build from Source
 
 ```bash
-# 克隆仓库
 git clone https://github.com/your-username/open-cryptor.git
 cd open-cryptor
-
-# 编译
 cargo build --release
-
-# 可执行文件位于 target/release/open-cryptor
+# Binary: target/release/open-cryptor (.exe on Windows)
 ```
 
-### 依赖
+### Install with Script (Windows)
+
+```powershell
+.\installer\install.ps1
+```
+
+This installs `open-cryptor.exe` and creates command aliases `ocrypt` and `op`.
+
+### Requirements
 
 - Rust 1.70+
-- 无其他外部依赖
 
 ---
 
-## 使用方法
+## Usage
 
-### 查看文件信息
-
-```bash
-open-cryptor info <file.crypto>
-```
-
-显示文件的加密参数和密码提示（无需密码）。
-
-### 验证密码
+### Smart Mode (no subcommand needed)
 
 ```bash
-open-cryptor verify <file.crypto> -p <password>
+# View file info (no password → auto info)
+open-cryptor file.crypto
+
+# Decrypt file (with password → auto decrypt)
+open-cryptor file.crypto -p <password>
 ```
 
-验证密码是否正确。
+### Subcommands (with short aliases)
 
-### 列出文件内容
+| Command | Alias | Description |
+|---------|-------|-------------|
+| `decrypt` | `d` | Decrypt `.crypto` / `.ocrypto` files |
+| `encrypt` | `e` | Encrypt files or folders |
+| `info` | `i` | View file metadata (no password needed) |
+| `list` | `ls` | List archive contents |
+| `verify` | `v` | Verify password |
+| `hint` | `h` | Read password hint |
 
 ```bash
-open-cryptor list <file.crypto> -p <password>
+# Decrypt
+open-cryptor d file.crypto -p password -o ./output
+
+# Encrypt (must use explicit subcommand)
+open-cryptor e document.pdf -o document.ocrypto -p password
+
+# Batch decrypt
+open-cryptor d "*.crypto" -p password -o ./output --continue
+
+# View info
+open-cryptor i file.crypto
+
+# List contents
+open-cryptor ls file.crypto -p password
 ```
 
-显示加密文件中包含的文件列表。
+### Command Aliases
 
-### 解密文件
+After installation, you can use shorter names:
 
 ```bash
-open-cryptor decrypt <file.crypto> -p <password> -o <output_dir>
+ocrypt d file.crypto -p password
+op file.crypto -p password          # shortest form
 ```
 
-解密文件到指定目录。
+### Key Options
+
+| Option | Short | Description |
+|--------|-------|-------------|
+| `--password` | `-p` | Password |
+| `--output` | `-o` | Output directory/file |
+| `--delete` | `-d` | Delete source after success |
+| `--overwrite` | `-f` | Overwrite existing files |
+| `--skip` | `-s` | Skip existing files |
+| `--continue` | `-c` | Continue on errors (batch mode) |
+| `--algorithm` | `-a` | Encryption algorithm: `aes128`/`aes192`/`aes256` |
+| `--hint` | `-H` | Password hint (encrypt only) |
+| `--compress` | `-z` | Enable zlib compression (encrypt only) |
+| `--verbose` | `-v` | Verbose output (stackable: `-vv`, `-vvv`) |
+| `--quiet` | `-q` | Suppress non-error output |
 
 ---
 
-## 支持的功能
+## Features
 
-| 功能 | 状态 |
-|------|------|
-| AES-128-CBC 解密 | ✅ 支持 |
-| AES-192-CBC 解密 | ⏳ 计划中 |
-| AES-256-CBC 解密 | ⏳ 计划中 |
-| 密码验证 | ✅ 支持 |
-| 加密目录解析 | ✅ 支持 |
-| Zlib 解压缩 | ✅ 支持 |
-| HMAC 验证 | ⏳ 计划中 |
-| 多文件归档 | ⏳ 计划中 |
-| 流式大文件处理 | ⏳ 计划中 |
+| Feature | Status |
+|---------|--------|
+| AES-128-CBC decrypt/encrypt | ✅ |
+| AES-192-CBC decrypt/encrypt | ✅ |
+| AES-256-CBC decrypt/encrypt | ✅ |
+| Password verification | ✅ |
+| Encrypted directory parsing | ✅ |
+| Zlib compression/decompression | ✅ |
+| HMAC verification | ✅ |
+| Streaming large file processing | ✅ |
+| Batch file processing | ✅ |
+| Smart subcommand detection | ✅ |
 
 ---
 
-## 技术细节
+## Technical Details
 
-### 加密格式
+### File Format
 
-OpenCryptor 实现了 MacPaw Encrypto 的文件格式：
+OpenCryptor implements the MacPaw Encrypto file format:
 
 - **Magic Header**: `MPE1` (4 bytes)
-- **Locator**: 包含目录位置、Salt、Flags 等元数据
-- **密钥派生**: PBKDF2-HMAC-SHA256 (4096 迭代)
-- **加密算法**: AES-CBC (128/192/256 位)
-- **压缩**: Zlib (可选)
+- **Locator**: Contains directory position, salt, flags, and metadata
+- **Key Derivation**: PBKDF2-HMAC-SHA256 (4096 iterations)
+- **Encryption**: AES-CBC (128/192/256-bit)
+- **Compression**: Zlib (optional)
 
-详细格式说明请参考 [design doc.md](design doc.md)。
-
----
-
-## 开发状态
-
-当前处于 **Phase 1 (CLI 原型)** 已完成，正在进入 **Phase 2 (完整解密库)**。
-
-详细开发计划请参考 [TODO.md](TODO.md)。
-
-### 已知限制
-
-- 大文件解密时内存占用较高（计划在 Phase 2 优化）
-- CPU 利用率未达到最优（计划调查和优化）
+See [Design Document](docs/design-doc.md) for full format specification.
 
 ---
 
-## 许可证
+## Documentation
+
+- [Design Document](docs/design-doc.md) — File format specification and architecture
+- [CLI Design](docs/cli-design.md) — Detailed CLI interface design
+- [TODO](docs/TODO.md) — Development roadmap
+- [GPU Acceleration Research](docs/gpu-acceleration-research.md) — GPU framework analysis
+
+---
+
+## License
 
 MIT License
 
 ---
 
-## 致谢
+## Disclaimer
 
-- [MacPaw Encrypto](https://macpaw.com/encrypto) - 原始文件格式
-- Rust 加密库生态系统
-
----
-
-## 免责声明
-
-本项目仅用于合法目的。请确保您有权解密目标文件。开发者不对任何滥用行为负责。
+This project is for legitimate use only. Ensure you have the right to decrypt target files. The developers are not responsible for any misuse.

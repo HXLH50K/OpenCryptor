@@ -1,5 +1,5 @@
-# OpenCryptor CLI 打包脚本
-# 用法: .\build-release.ps1 [-SkipMsi]
+# OpenCryptor CLI build script
+# Usage: .\build-release.ps1 [-SkipMsi]
 
 param(
     [switch]$SkipMsi
@@ -8,11 +8,11 @@ param(
 $ErrorActionPreference = "Stop"
 
 Write-Host "====================================" -ForegroundColor Cyan
-Write-Host "   OpenCryptor CLI 打包脚本" -ForegroundColor Cyan
+Write-Host "   OpenCryptor CLI Build Script" -ForegroundColor Cyan
 Write-Host "====================================" -ForegroundColor Cyan
 Write-Host ""
 
-# 获取版本号
+# Get version
 $cargoToml = Get-Content "Cargo.toml" -Raw
 if ($cargoToml -match 'version\s*=\s*"([^"]+)"') {
     $version = $matches[1]
@@ -20,49 +20,49 @@ if ($cargoToml -match 'version\s*=\s*"([^"]+)"') {
     $version = "0.1.0"
 }
 
-Write-Host "版本: $version" -ForegroundColor Green
+Write-Host "Version: $version" -ForegroundColor Green
 Write-Host ""
 
-# WiX Toolset 路径
+# WiX Toolset path
 $wixBinPath = "C:\Program Files (x86)\WiX Toolset v3.14\bin"
 
-# 编译 Release 版本
-Write-Host "[1/5] 编译 Release 版本..." -ForegroundColor Yellow
+# Build release
+Write-Host "[1/5] Building release..." -ForegroundColor Yellow
 cargo build --release
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "❌ 编译失败" -ForegroundColor Red
+    Write-Host "Build failed" -ForegroundColor Red
     exit 1
 }
-Write-Host "✓ 编译完成" -ForegroundColor Green
+Write-Host "Build complete" -ForegroundColor Green
 Write-Host ""
 
-# 复制 exe 到 target/release（cargo-wix 需要）
-Write-Host "[2/5] 准备构建环境..." -ForegroundColor Yellow
+# Copy exe to target/release (needed by cargo-wix)
+Write-Host "[2/5] Preparing build environment..." -ForegroundColor Yellow
 New-Item -ItemType Directory -Path target\release -Force | Out-Null
 Copy-Item "target\x86_64-pc-windows-msvc\release\open-cryptor.exe" -Destination "target\release\" -Force
-Write-Host "✓ 准备完成" -ForegroundColor Green
+Write-Host "Preparation complete" -ForegroundColor Green
 Write-Host ""
 
-# 创建发布目录
+# Create release directory
 $releaseDir = "release"
 $distDir = "$releaseDir\OpenCryptor-$version-windows-x64"
 
-Write-Host "[3/5] 创建发布目录..." -ForegroundColor Yellow
+Write-Host "[3/5] Creating release directory..." -ForegroundColor Yellow
 if (Test-Path $distDir) {
     Remove-Item -Recurse -Force $distDir
 }
 New-Item -ItemType Directory -Path $distDir -Force | Out-Null
-Write-Host "✓ 目录: $distDir" -ForegroundColor Green
+Write-Host "Directory: $distDir" -ForegroundColor Green
 Write-Host ""
 
-# 复制文件
-Write-Host "[4/5] 复制文件..." -ForegroundColor Yellow
+# Copy files
+Write-Host "[4/5] Copying files..." -ForegroundColor Yellow
 
-# 可执行文件
+# Executable
 Copy-Item "target\x86_64-pc-windows-msvc\release\open-cryptor.exe" -Destination $distDir
 Write-Host "  ✓ open-cryptor.exe" -ForegroundColor Gray
 
-# 安装脚本
+# Install scripts
 Copy-Item "installer\install.ps1" -Destination $distDir
 Copy-Item "installer\uninstall.ps1" -Destination $distDir
 Write-Host "  ✓ install.ps1" -ForegroundColor Gray
@@ -74,7 +74,7 @@ if (Test-Path "README.md") {
     Write-Host "  ✓ README.md" -ForegroundColor Gray
 }
 
-# LICENSE (如果存在)
+# LICENSE (if exists)
 if (Test-Path "LICENSE") {
     Copy-Item "LICENSE" -Destination $distDir
     Write-Host "  ✓ LICENSE" -ForegroundColor Gray
@@ -82,10 +82,10 @@ if (Test-Path "LICENSE") {
 
 Write-Host ""
 
-# 创建 ZIP 包和 MSI
-Write-Host "[5/5] 创建安装包..." -ForegroundColor Yellow
+# Create ZIP and MSI packages
+Write-Host "[5/5] Creating packages..." -ForegroundColor Yellow
 
-# ZIP 包
+# ZIP package
 $zipPath = "$releaseDir\OpenCryptor-$version-windows-x64.zip"
 if (Test-Path $zipPath) {
     Remove-Item $zipPath
@@ -93,11 +93,11 @@ if (Test-Path $zipPath) {
 Compress-Archive -Path $distDir -DestinationPath $zipPath
 Write-Host "  ✓ ZIP: $zipPath" -ForegroundColor Gray
 
-# MSI 包 (需要 WiX Toolset)
+# MSI package (requires WiX Toolset)
 $msiPath = "target\wix\open-cryptor-$version-x86_64.msi"
 if (-not $SkipMsi) {
     if (Test-Path $wixBinPath) {
-        Write-Host "  → 生成 MSI 安装包..." -ForegroundColor Gray
+        Write-Host "  Generating MSI package..." -ForegroundColor Gray
         $env:ErrorActionPreference = "SilentlyContinue"
         cargo wix --nocapture -b $wixBinPath 2>&1 | Out-Null
         $env:ErrorActionPreference = "Stop"
@@ -105,39 +105,39 @@ if (-not $SkipMsi) {
             Copy-Item $msiPath -Destination "$releaseDir\OpenCryptor-$version-windows-x64.msi" -Force
             Write-Host "  ✓ MSI: $releaseDir\OpenCryptor-$version-windows-x64.msi" -ForegroundColor Gray
         } else {
-            Write-Host "  ⚠ MSI 生成失败" -ForegroundColor Yellow
+            Write-Host "  MSI generation failed" -ForegroundColor Yellow
         }
     } else {
-        Write-Host "  ⚠ WiX Toolset 未安装，跳过 MSI 生成" -ForegroundColor Yellow
+        Write-Host "  WiX Toolset not installed, skipping MSI generation" -ForegroundColor Yellow
     }
 }
 
 Write-Host ""
 
-# 显示文件信息
+# Show file info
 $exeSize = (Get-Item "$distDir\open-cryptor.exe").Length / 1MB
 $zipSize = (Get-Item $zipPath).Length / 1MB
 
 Write-Host "====================================" -ForegroundColor Green
-Write-Host "   ✓ 打包完成!" -ForegroundColor Green
+Write-Host "   Build complete!" -ForegroundColor Green
 Write-Host "====================================" -ForegroundColor Green
 Write-Host ""
-Write-Host "发布文件:" -ForegroundColor Cyan
-Write-Host "  目录: $distDir" -ForegroundColor White
+Write-Host "Release files:" -ForegroundColor Cyan
+Write-Host "  Directory: $distDir" -ForegroundColor White
 Write-Host "  ZIP:  $zipPath" -ForegroundColor White
 if (Test-Path "$releaseDir\OpenCryptor-$version-windows-x64.msi") {
     $msiSize = (Get-Item "$releaseDir\OpenCryptor-$version-windows-x64.msi").Length / 1MB
     Write-Host "  MSI:  $releaseDir\OpenCryptor-$version-windows-x64.msi" -ForegroundColor White
 }
 Write-Host ""
-Write-Host "文件大小:" -ForegroundColor Cyan
+Write-Host "File sizes:" -ForegroundColor Cyan
 Write-Host "  EXE: $([math]::Round($exeSize, 2)) MB" -ForegroundColor White
 Write-Host "  ZIP: $([math]::Round($zipSize, 2)) MB" -ForegroundColor White
 if ($msiSize) {
     Write-Host "  MSI: $([math]::Round($msiSize, 2)) MB" -ForegroundColor White
 }
 Write-Host ""
-Write-Host "发布内容:" -ForegroundColor Cyan
+Write-Host "Release contents:" -ForegroundColor Cyan
 Get-ChildItem $distDir | ForEach-Object {
     Write-Host "  - $($_.Name)" -ForegroundColor White
 }

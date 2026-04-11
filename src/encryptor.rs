@@ -1,6 +1,6 @@
-//! Archive 加密模块
+//! Archive encryption module
 //!
-//! 创建兼容 MacPaw Encrypto 的 .crypto 文件
+//! Creates .crypto/.ocrypto files compatible with MacPaw Encrypto
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -18,16 +18,16 @@ use crate::crypto::{
 };
 use crate::error::Result;
 
-/// 加密选项
+/// Encryption options
 #[derive(Debug, Clone)]
 pub struct EncryptOptions {
-    /// AES 密钥长度 (128, 192, 256)
+    /// AES key length (128, 192, 256)
     pub key_bits: u16,
-    /// 密码提示
+    /// Password hint
     pub hint: String,
-    /// 是否压缩
+    /// Whether to compress
     pub compress: bool,
-    /// 是否启用 HMAC
+    /// Whether to enable HMAC
     pub use_hmac: bool,
 }
 
@@ -42,24 +42,24 @@ impl Default for EncryptOptions {
     }
 }
 
-/// 文件条目（用于 Central Directory）
+/// File record (for central directory)
 #[derive(Debug, Clone)]
 struct FileRecord {
-    /// 文件名（相对路径）
+    /// File name (relative path)
     name: String,
-    /// 是否是目录
+    /// Whether this is a directory
     is_directory: bool,
-    /// 原始大小
+    /// Original size
     original_size: u64,
-    /// 加密后大小
+    /// Encrypted size
     encrypted_size: u64,
-    /// 压缩后大小（0 = 未压缩）
+    /// Compressed size (0 = not compressed)
     compressed_size: u64,
-    /// Local Header 在文件中的位置
+    /// Local header position in file
     local_header_pos: u64,
 }
 
-/// Archive 加密器
+/// Archive encryptor
 pub struct ArchiveEncryptor {
     output_file: File,
     output_path: PathBuf,
@@ -71,7 +71,7 @@ pub struct ArchiveEncryptor {
 }
 
 impl ArchiveEncryptor {
-    /// 创建新的加密归档
+    /// Create new encrypted archive
     pub fn create<P: AsRef<Path>>(
         output_path: P,
         password: &str,
@@ -80,10 +80,10 @@ impl ArchiveEncryptor {
         let output_path = output_path.as_ref().to_path_buf();
         let mut output_file = File::create(&output_path)?;
 
-        // 写入 Magic Header
+        // Write magic header
         output_file.write_all(MAGIC_HEADER)?;
 
-        // 生成 Salt 和 Master Key
+        // Generate salt and master key
         let salt = generate_salt();
         let master_key = derive_master_key(password, &salt, options.key_bits);
 
@@ -98,7 +98,7 @@ impl ArchiveEncryptor {
         })
     }
 
-    /// 添加文件到归档
+    /// Add file to archive
     pub fn add_file<P: AsRef<Path>>(&mut self, path: P, archive_name: &str, show_progress: bool) -> Result<()> {
         let path = path.as_ref();
 
@@ -111,7 +111,7 @@ impl ArchiveEncryptor {
         Ok(())
     }
 
-    /// 添加目录条目
+    /// Add directory entry
     fn add_directory(&mut self, name: &str) -> Result<()> {
         let record = FileRecord {
             name: name.to_string(),
@@ -122,35 +122,35 @@ impl ArchiveEncryptor {
             local_header_pos: self.current_position,
         };
 
-        // 目录不需要写入 Local Header 数据
+        // Directories do not need local header data
         self.file_records.push(record);
         Ok(())
     }
 
-    /// 添加单个文件
+    /// Add single file
     ///
-    /// 文件结构（加密模式）：
-    /// [Session Key Block (加密, 用 Master Key)] + [Local Header (加密)] + [File Data (加密, IV 链接)]
+    /// File structure (encrypted mode):
+    /// [Session Key Block (encrypted, with master key)] + [Local Header (encrypted)] + [File Data (encrypted, IV chained)]
     ///
-    /// 注意：Local Header 和 File Data 使用同一个 Session Key，但 IV 是链接的：
-    /// - Local Header 使用 session.iv
-    /// - File Data 使用 Local Header 密文的最后 16 字节作为 IV
+    /// Note: local header and file data share session key, but IV is chained:
+    /// - Local header uses session.iv
+    /// - File data uses last 16 bytes of local header ciphertext as IV
     fn add_single_file<P: AsRef<Path>>(
         &mut self,
         path: P,
         archive_name: &str,
         show_progress: bool,
     ) -> Result<()> {
-        // 缓冲区大小：1 MB（必须是 16 字节的倍数）
+        // Buffer size: 1 MB (must be a multiple of 16 bytes)
         const BUFFER_SIZE: usize = 1024 * 1024;
         
         let path = path.as_ref();
         let mut input_file = File::open(path)?;
         let original_size = input_file.metadata()?.len();
 
-        // 创建进度条（与解密进度条样式相同）
+        // Create progress bar (same style as decryption)
         let progress = if show_progress && original_size > 1024 * 1024 {
-            // 只对大于 1MB 的文件显示进度条
+            // Only show progress bar for files > 1MB
             let pb = ProgressBar::new(original_size);
             pb.set_style(ProgressStyle::default_bar()
                 .template("{spinner:.green} [{elapsed_precise}] [{bar:40.cyan/blue}] {bytes}/{total_bytes} ({bytes_per_sec}, ETA: {eta})")
@@ -161,48 +161,48 @@ impl ArchiveEncryptor {
             None
         };
 
-        // 记录 Local Header 位置
+        // Record local header position
         let local_header_pos = self.current_position;
 
-        // 生成 Session Key Block
+        // Generate session key block
         let key_size = self.master_key.len();
         let session_block = SessionKeyBlock::generate(key_size, self.options.use_hmac);
 
-        // 加密并写入 Session Key Block
+        // Encrypt and write session key block
         let encrypted_session_block = session_block.encrypt(&self.master_key, self.options.use_hmac)?;
         self.output_file.write_all(&encrypted_session_block)?;
         self.current_position += encrypted_session_block.len() as u64;
 
-        // 构建 Local Header 明文
+        // Build local header plaintext
         let local_header_content = self.build_local_header(archive_name)?;
         
-        // 构建完整的 Local Header：HDLC + size + content
+        // Build complete local header: HDLC + size + content
         let mut local_header_plaintext = Vec::new();
         local_header_plaintext.extend_from_slice(TAG_LOCAL_FILE);
         local_header_plaintext.extend_from_slice(&(local_header_content.len() as u32).to_le_bytes());
         local_header_plaintext.extend_from_slice(&local_header_content);
         
-        // 对 Local Header 进行 16 字节对齐填充
+        // Pad local header to 16-byte alignment
         let header_padding = (16 - (local_header_plaintext.len() % 16)) % 16;
         local_header_plaintext.extend(std::iter::repeat(0u8).take(header_padding));
         
-        // 使用 Session Key 和 IV 加密 Local Header (no padding，因为已经手动填充)
+        // Encrypt local header with session key and IV (no padding, already manually padded)
         let encrypted_header = aes_encrypt_no_padding(
             &session_block.session_key,
             &session_block.iv,
             &local_header_plaintext,
         )?;
         
-        // 写入加密的 Local Header
+        // Write encrypted local header
         self.output_file.write_all(&encrypted_header)?;
         self.current_position += encrypted_header.len() as u64;
         
-        // 获取 Local Header 密文的最后 16 字节作为文件数据的 IV（CBC 链接）
+        // Get last 16 bytes of local header ciphertext as file data IV (CBC chaining)
         let mut current_iv: [u8; 16] = encrypted_header[encrypted_header.len()-16..].try_into().unwrap();
         
-        // 根据是否压缩选择不同的处理方式
+        // Choose processing based on compression setting
         let (encrypted_size, compressed_size) = if self.options.compress {
-            // 压缩模式：需要先压缩再加密（无法流式处理）
+            // Compression mode: compress first then encrypt (cannot stream)
             let mut file_data = Vec::new();
             input_file.read_to_end(&mut file_data)?;
             
@@ -215,7 +215,7 @@ impl ArchiveEncryptor {
             let compressed = encoder.finish()?;
             let comp_size = compressed.len() as u64;
             
-            // 加密压缩后的数据
+            // Encrypt compressed data
             let encrypted_file_data = aes_encrypt(
                 &session_block.session_key,
                 &current_iv,
@@ -223,11 +223,11 @@ impl ArchiveEncryptor {
             )?;
             let enc_size = encrypted_file_data.len() as u64;
             
-            // 写入加密的文件数据
+            // Write encrypted file data
             self.output_file.write_all(&encrypted_file_data)?;
             self.current_position += enc_size;
             
-            // 计算 HMAC
+            // Compute HMAC
             if self.options.use_hmac {
                 let hmac = compute_hmac(&session_block.hmac_key, &encrypted_file_data)?;
                 self.output_file.write_all(&hmac)?;
@@ -241,10 +241,10 @@ impl ArchiveEncryptor {
             
             (enc_size, comp_size)
         } else {
-            // 非压缩模式：流式读取、加密、写入
+            // Non-compression mode: stream read, encrypt, write
             let mut total_read = 0u64;
             let mut buffer = vec![0u8; BUFFER_SIZE];
-            let mut all_encrypted_data = Vec::new(); // 用于 HMAC 计算
+            let mut all_encrypted_data = Vec::new(); // For HMAC computation
             
             loop {
                 let bytes_read = input_file.read(&mut buffer)?;
@@ -254,16 +254,16 @@ impl ArchiveEncryptor {
                 
                 total_read += bytes_read as u64;
                 
-                // 更新进度
+                // Update progress
                 if let Some(ref pb) = progress {
                     pb.set_position(total_read);
                 }
                 
-                // 对于最后一块，需要添加 PKCS7 填充
+                // For the last chunk, PKCS7 padding is needed
                 let is_last_block = total_read >= original_size;
                 
                 if is_last_block {
-                    // 最后一块：加密并添加 padding
+                    // Last chunk: encrypt with padding
                     let encrypted_chunk = aes_encrypt(
                         &session_block.session_key,
                         &current_iv,
@@ -277,14 +277,14 @@ impl ArchiveEncryptor {
                         all_encrypted_data.extend_from_slice(&encrypted_chunk);
                     }
                 } else if bytes_read == BUFFER_SIZE {
-                    // 完整块：使用无 padding 加密
+                    // Full chunk: encrypt without padding
                     let encrypted_chunk = aes_encrypt_no_padding(
                         &session_block.session_key,
                         &current_iv,
                         &buffer[..bytes_read],
                     )?;
                     
-                    // 更新 IV 为当前密文的最后 16 字节
+                    // Update IV to last 16 bytes of current ciphertext
                     current_iv = encrypted_chunk[encrypted_chunk.len()-16..].try_into().unwrap();
                     
                     self.output_file.write_all(&encrypted_chunk)?;
@@ -294,7 +294,7 @@ impl ArchiveEncryptor {
                         all_encrypted_data.extend_from_slice(&encrypted_chunk);
                     }
                 } else {
-                    // 部分块（也是最后一块）
+                    // Partial chunk (also the last chunk)
                     let encrypted_chunk = aes_encrypt(
                         &session_block.session_key,
                         &current_iv,
@@ -310,10 +310,10 @@ impl ArchiveEncryptor {
                 }
             }
             
-            // 计算加密后的总大小
+            // Calculate total encrypted size
             let encrypted_data_size = ((original_size as usize + 15) / 16) * 16;
             
-            // 写入 HMAC
+            // Write HMAC
             if self.options.use_hmac {
                 let hmac = compute_hmac(&session_block.hmac_key, &all_encrypted_data)?;
                 self.output_file.write_all(&hmac)?;
@@ -327,7 +327,7 @@ impl ArchiveEncryptor {
             (encrypted_data_size as u64, 0)
         };
 
-        // 记录文件信息
+        // Record file info
         self.file_records.push(FileRecord {
             name: archive_name.to_string(),
             is_directory: false,
@@ -340,11 +340,11 @@ impl ArchiveEncryptor {
         Ok(())
     }
 
-    /// 构建 Local Header 内容（TLV 格式）
+    /// Build local header content (TLV format)
     fn build_local_header(&self, name: &str) -> Result<Vec<u8>> {
         let mut header = Vec::new();
         
-        // FPAT - 文件路径
+        // FPAT - file path
         let name_bytes = name.as_bytes();
         header.extend_from_slice(b"FPAT");
         header.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
@@ -353,7 +353,7 @@ impl ArchiveEncryptor {
         Ok(header)
     }
 
-    /// 添加目录（递归添加所有文件）
+    /// Add directory (recursively add all files)
     pub fn add_directory_recursive<P: AsRef<Path>>(
         &mut self,
         path: P,
@@ -366,7 +366,7 @@ impl ArchiveEncryptor {
             return self.add_single_file(path, base_name, show_progress);
         }
 
-        // 添加目录条目
+        // Add directory entry
         let dir_name = if base_name.is_empty() {
             path.file_name()
                 .and_then(|s| s.to_str())
@@ -378,7 +378,7 @@ impl ArchiveEncryptor {
 
         self.add_directory(&format!("{}/", dir_name))?;
 
-        // 递归添加子项
+        // Recursively add child items
         for entry in std::fs::read_dir(path)? {
             let entry = entry?;
             let entry_path = entry.path();
@@ -395,60 +395,60 @@ impl ArchiveEncryptor {
         Ok(())
     }
 
-    /// 完成归档并写入 Central Directory 和 Locator
+    /// Finish archive and write central directory and locator
     pub fn finish(mut self) -> Result<PathBuf> {
-        // 记录 Central Directory 开始位置
+        // Record central directory start position
         let directory_start = self.current_position;
 
-        // 生成用于加密 Directory 的 Session Key Block
+        // Generate session key block for directory encryption
         let key_size = self.master_key.len();
         let dir_session = SessionKeyBlock::generate(key_size, self.options.use_hmac);
 
-        // 写入加密的 Session Key Block
+        // Write encrypted session key block
         let encrypted_session = dir_session.encrypt(&self.master_key, self.options.use_hmac)?;
         self.output_file.write_all(&encrypted_session)?;
         self.current_position += encrypted_session.len() as u64;
 
-        // 构建 Central Directory 内容（TLV 格式）
+        // Build central directory content (TLV format)
         let mut directory_content = Vec::new();
         for record in &self.file_records {
-            // 先构建单条记录的 TLV 内容
+            // Build TLV content for single record
             let mut record_tlv = Vec::new();
             
-            // FTYP - 文件类型 (1 byte)
+            // FTYP - file type (1 byte)
             record_tlv.extend_from_slice(b"FTYP");
             record_tlv.push(if record.is_directory { 0x01 } else { 0x00 });
             
-            // FSIZ - 原始大小 (8 bytes)
+            // FSIZ - original size (8 bytes)
             record_tlv.extend_from_slice(b"FSIZ");
             record_tlv.extend_from_slice(&record.original_size.to_le_bytes());
             
-            // FPAT - 文件路径 (2 bytes len + path)
+            // FPAT - file path (2-byte length + path)
             let name_bytes = record.name.as_bytes();
             record_tlv.extend_from_slice(b"FPAT");
             record_tlv.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
             record_tlv.extend_from_slice(name_bytes);
             
-            // FLCT - Local Header 位置 (8 bytes)
+            // FLCT - local header position (8 bytes)
             record_tlv.extend_from_slice(b"FLCT");
             record_tlv.extend_from_slice(&record.local_header_pos.to_le_bytes());
             
-            // FCSZ - 压缩后大小 (8 bytes, 如果压缩了)
+            // FCSZ - compressed size (8 bytes, compression only)
             if record.compressed_size > 0 {
                 record_tlv.extend_from_slice(b"FCSZ");
                 record_tlv.extend_from_slice(&record.compressed_size.to_le_bytes());
             }
             
-            // 写入 HDDR + 记录大小 + TLV 内容
+            // Write HDDR + record size + TLV content
             directory_content.extend_from_slice(TAG_DIRECTORY);
             directory_content.extend_from_slice(&(record_tlv.len() as u32).to_le_bytes());
             directory_content.extend_from_slice(&record_tlv);
         }
 
-        // 记录明文目录大小（解密器需要这个值）
+        // Record plaintext directory size (needed by decryptor)
         let directory_plaintext_size = directory_content.len() as u64;
         
-        // 加密 Central Directory
+        // Encrypt central directory
         let encrypted_directory = aes_encrypt(
             &dir_session.session_key,
             &dir_session.iv,
@@ -458,20 +458,20 @@ impl ArchiveEncryptor {
         self.output_file.write_all(&encrypted_directory)?;
         self.current_position += encrypted_directory.len() as u64;
 
-        // 计算目录 HMAC（如果启用）
+        // Compute directory HMAC (if enabled)
         if self.options.use_hmac {
             let hmac = compute_hmac(&dir_session.hmac_key, &encrypted_directory)?;
             self.output_file.write_all(&hmac)?;
             self.current_position += 32;
         }
 
-        // 写入 Locator（使用明文目录大小）
+        // Write locator (using plaintext directory size)
         self.write_locator(directory_start, directory_plaintext_size)?;
 
         Ok(self.output_path)
     }
 
-    /// 写入 Directory Locator
+    /// Write directory locator
     fn write_locator(&mut self, directory_pos: u64, directory_size: u64) -> Result<()> {
         let locator_start = self.current_position;
 
@@ -485,7 +485,7 @@ impl ArchiveEncryptor {
         // Location: DLCT + encrypted fields
         self.output_file.write_all(TAG_LOCATION)?;
 
-        // 加密目录位置和密码验证字段
+        // Encrypt directory position and password verification fields
         let (enc_pos, enc_size, enc_r1, enc_r2) =
             encrypt_directory_location(&self.master_key, directory_pos, directory_size)?;
 
@@ -503,7 +503,7 @@ impl ArchiveEncryptor {
         self.output_file.write_all(TAG_SALT)?;
         self.output_file.write_all(&self.salt)?;
 
-        // Hint: PSHN + length + hint
+        // Hint: PSHN + length + content
         if !self.options.hint.is_empty() {
             self.output_file.write_all(TAG_HINT)?;
             let hint_bytes = self.options.hint.as_bytes();
@@ -521,27 +521,27 @@ impl ArchiveEncryptor {
         Ok(())
     }
 
-    /// 构建 Flags
+    /// Build flags
     fn build_flags(&self) -> u32 {
         let mut flags = 0u32;
 
-        // Bit 0: Encrypt Files
+        // Bit 0: encrypt files
         flags |= FLAG_ENCRYPT_FILES;
 
-        // Bit 1: Encrypt Directory
+        // Bit 1: encrypt directory
         flags |= FLAG_ENCRYPT_DIRECTORY;
 
-        // Bit 2: HMAC Files
+        // Bit 2: file HMAC
         if self.options.use_hmac {
             flags |= FLAG_HMAC_FILES;
         }
 
-        // Bit 3: HMAC Directory
+        // Bit 3: directory HMAC
         if self.options.use_hmac {
             flags |= FLAG_HMAC_DIRECTORY;
         }
 
-        // Bit 4: Compress
+        // Bit 4: compression
         if self.options.compress {
             flags |= FLAG_COMPRESS_FILES;
         }
@@ -558,7 +558,7 @@ impl ArchiveEncryptor {
     }
 }
 
-/// 便捷函数：加密单个文件或目录
+/// Convenience function: encrypt single file or directory
 pub fn encrypt_path<P: AsRef<Path>, Q: AsRef<Path>>(
     input: P,
     output: Q,
@@ -596,17 +596,17 @@ mod tests {
 
     #[test]
     fn test_encrypt_decrypt_roundtrip() {
-        // 创建临时目录和测试文件
+        // Create temp directory and test file
         let temp_dir = tempdir().unwrap();
         let test_file = temp_dir.path().join("test.txt");
         let crypto_file = temp_dir.path().join("test.crypto");
         let output_dir = temp_dir.path().join("output");
 
-        // 写入测试内容
+        // Write test content
         std::fs::write(&test_file, b"Hello, World!").unwrap();
         std::fs::create_dir(&output_dir).unwrap();
 
-        // 加密
+        // Encrypt
         let options = EncryptOptions {
             key_bits: 128,
             hint: "test hint".to_string(),
@@ -615,7 +615,7 @@ mod tests {
         };
         encrypt_path(&test_file, &crypto_file, "password123", options, false).unwrap();
 
-        // 验证文件已创建
+        // Verify file created
         assert!(crypto_file.exists());
     }
 }

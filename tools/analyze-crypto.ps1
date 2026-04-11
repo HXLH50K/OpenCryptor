@@ -1,5 +1,5 @@
-# OpenCryptor - .crypto 文件分析脚本
-# 用法: .\analyze-crypto.ps1 -Path "C:\path\to\file.crypto"
+# OpenCryptor - .crypto file analysis script
+# Usage: .\analyze-crypto.ps1 -Path "C:\path\to\file.crypto"
 
 param(
   [Parameter(Mandatory = $true)]
