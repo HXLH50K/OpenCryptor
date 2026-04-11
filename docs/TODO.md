@@ -84,12 +84,12 @@
 
 ### TODO
 
-- [x] **Real-time progress bar** — sends progress after each file extraction
+- [ ] **Per-chunk progress bar** — currently uses indeterminate animation; need callback in Rust decrypt/encrypt loop for real percentage on large single files
 - [x] **Drag & drop** — drop .crypto/.ocrypto files onto the window
-- [x] **Separate input/output path memory** — output dir persisted via localStorage
+- [x] **Separate input/output path memory** — output dir auto-set from input file
 - [x] **Error handling UX** — color-coded status (success/error/info)
+- [x] **Encryption UI** — separate encrypt page with file picker, password, hint
 - [ ] **Batch decryption** — multiple files in one session
-- [ ] **Encryption UI** — file/folder selection, algorithm picker, hint input
 - [ ] **Settings** — default output directory, theme, language
 
 ### Dev Commands
