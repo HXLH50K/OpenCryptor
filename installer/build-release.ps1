@@ -46,8 +46,12 @@ $wixBinPath = "C:\Program Files (x86)\WiX Toolset v3.14\bin"
 
 # Build release
 Write-Host "[1/6] Building CLI release..." -ForegroundColor Yellow
-cargo build --release
-if ($LASTEXITCODE -ne 0) {
+$prevEAP = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+cargo build --release 2>&1 | Out-Null
+$cliCode = $LASTEXITCODE
+$ErrorActionPreference = $prevEAP
+if ($cliCode -ne 0) {
     Write-Host "CLI build failed" -ForegroundColor Red
     exit 1
 }
@@ -109,10 +113,14 @@ Copy-Item "wix\ocrypt.cmd" -Destination $distDir
 Copy-Item "wix\op.cmd" -Destination $distDir
 Write-Host "  ok ocrypt.cmd, op.cmd" -ForegroundColor Gray
 
-# GUI executable (if built)
+# GUI executable and aliases (if built)
 if (Test-Path $guiExe) {
     Copy-Item $guiExe -Destination "$distDir\OpenCryptor.exe"
+    Copy-Item "wix\open-cryptor-gui.cmd" -Destination $distDir
+    Copy-Item "wix\ocryptg.cmd" -Destination $distDir
+    Copy-Item "wix\opg.cmd" -Destination $distDir
     Write-Host "  ok OpenCryptor.exe (GUI)" -ForegroundColor Gray
+    Write-Host "  ok open-cryptor-gui.cmd, ocryptg.cmd, opg.cmd" -ForegroundColor Gray
 }
 
 # Install scripts
