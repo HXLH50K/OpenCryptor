@@ -119,7 +119,7 @@ cd gui && npm run tauri build
 - [x] PowerShell install/uninstall scripts (CLI)
 - [x] WiX manifest (wix/main.wxs)
 - [x] Build-release script (installer/build-release.ps1)
-- [ ] **Combined MSI installer** — single package with CLI (required) + GUI (optional component)
+- [x] **Combined MSI installer** — CLI (required) + GUI (optional) + desktop/start menu shortcuts
 - [ ] **Windows context menu** — "Decrypt with OpenCryptor" right-click on .crypto files
 - [ ] **Auto-update** — check for updates on launch
 - [ ] **macOS / Linux packages** — .dmg, .deb, .AppImage (future)

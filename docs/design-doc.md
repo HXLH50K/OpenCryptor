@@ -2,7 +2,7 @@
 
 > **版本**: 1.0  
 > **日期**: 2026-01-25  
-> **状态**: Draft
+> **状态**: v1.0.0 Released
 
 ---
 
@@ -300,7 +300,7 @@ pub fn set_last_output_dir(path: String) {
 ```toml
 [package]
 name = "open-cryptor"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 
 [dependencies]

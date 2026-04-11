@@ -101,7 +101,7 @@ open-cryptor decrypt -i <PATTERN> [OPTIONS]
 |------|--------|------|--------|
 | `--input <PATTERN>` | `-i` | 输入文件（单个文件名或 glob 模式） | **必需** |
 | `--password <PWD>` | `-p` | 密码（不推荐，密码会留在历史记录） | - |
-| `--password-file <FILE>` | `-P` | 从文件读取密码 | 预留, 暂时不实现, 抛出not implement |
+| `--password-file <FILE>` | `-P` | 从文件读取密码 | 读取第一行，去除末尾换行 |
 | `--output <DIR>` | `-o`, `-O` | 输出目录 | `.`（当前目录） |
 | `--delete` | `-d` | 解密成功后删除原文件 | 不删除 |
 | `--overwrite` | `-f` | 覆盖已存在的文件 | 提示 |
@@ -153,7 +153,7 @@ open-cryptor encrypt -i <PATH> -o <OUTPUT> -p <PASSWORD> [OPTIONS]
 | `--input <PATH>` | `-i` | 输入文件或文件夹（**单个路径，不支持通配符**） | **必需** |
 | `--output <FILE>` | `-o`, `-O` | 输出的 `.ocrypto` 文件路径 | **必需** |
 | `--password <PWD>` | `-p` | 密码 | - |
-| `--password-file <FILE>` | `-P` | 从文件读取密码 | 预留，暂不实现 |
+| `--password-file <FILE>` | `-P` | 从文件读取密码 | 读取第一行，去除末尾换行 |
 | `--algorithm <ALG>` | `-a` | 加密算法：`aes128`/`aes192`/`aes256` | `aes128` |
 | `--hint <TEXT>` | `-H` | 密码提示 | 无 |
 | `--compress` | `-z` | 启用 zlib 压缩 | 不压缩 |
@@ -514,10 +514,10 @@ glob = "0.3"           # glob 模式匹配
 ### Phase 2.1.2: 批量和脚本支持 ✅
 
 - [x] 实现 glob 模式匹配（`glob` crate）
-- [ ] 实现 `--password-file` (预留接口)
+- [x] 实现 `--password-file`
 - [x] 定义和实现退出码
 - [x] 实现 `--quiet` 静默模式
-- [ ] 实现 `--continue` 批量错误处理 (预留)
+- [x] 实现 `--continue` 批量错误处理
 
 ### Phase 2.1.3: 加密功能 ✅
 
@@ -616,7 +616,7 @@ open-cryptor list -i secret.crypto -p mypass
 | `-i` 参数设计 (decrypt) | 接受单个 glob 模式字符串 | 支持批量解密 |
 | `-i` 参数设计 (encrypt) | 单个文件或文件夹，**不支持通配符** | 加密为单个归档 |
 | glob 展开 | 程序内部处理 | 使用 `glob` crate |
-| 密码文件权限 | 不检查，读取失败就跳过 | `-P` 暂不实现，预留入口 |
+| 密码文件权限 | 不检查，读取失败就报错 | `-P` 已实现，读取第一行 |
 | hint 输出格式 | `<filename>: <hint>` | 每行一个文件 |
 | hint 输出目标 | 支持 `-o` 输出到文件 | 不指定则打印到控制台 |
 | 文件夹输入 (decrypt) | `-i ./dir/` 等价于 `-i "./dir/*.crypto"` | 非递归 |
