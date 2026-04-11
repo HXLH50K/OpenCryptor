@@ -10,149 +10,80 @@
 
 ---
 
-## 简介
+## 为什么选择 OpenCryptor？
 
-OpenCryptor 是一个开源的命令行工具，用于解密由 [MacPaw Encrypto](https://macpaw.com/encrypto) 创建的 `.crypto` 加密文件。
+- **跨平台** — Encrypto 仅支持 macOS/Windows，OpenCryptor 可在任何 Rust 支持的平台运行
+- **CLI + GUI** — 可脚本化的命令行工具 + 可选图形界面
+- **智能模式** — 直接传入文件，自动判断显示信息或解密
+- **极速** — 解密速度 800 MiB/s，3.68 GB 文件仅需 5 秒，内存占用约 4 MB
+- **开源** — 完全开源，可审计加密实现
 
-### 为什么需要这个工具？
-
-- **跨平台**: Encrypto 官方只支持 macOS 和 Windows，OpenCryptor 可在任何支持 Rust 的平台上运行
-- **命令行友好**: 支持脚本化和批量处理
-- **开源透明**: 完全开源，可审计加密实现
-
----
-
-## 安装
-
-### 从源码编译
+## 快速开始
 
 ```bash
-# 克隆仓库
-git clone https://github.com/your-username/open-cryptor.git
-cd open-cryptor
-
-# 编译
-cargo build --release
-
-# 可执行文件位于 target/release/open-cryptor
-```
-
-### 依赖
-
-- Rust 1.70+
-- 无其他外部依赖
-
----
-
-## 使用方法
-
-安装后可通过 `open-cryptor`、`ocrypt` 或 `op` 调用（后两者需通过安装脚本创建别名）。
-
-### 智能模式 (无需记忆子命令)
-
-```bash
-# 查看文件信息 (无密码 → 自动显示 info)
+# 查看文件信息（无需密码）
 open-cryptor file.crypto
 
-# 解密文件 (有密码 → 自动解密)
-open-cryptor file.crypto -p <password>
+# 解密
+open-cryptor file.crypto -p password
+
+# 加密
+open-cryptor e secret.pdf -o secret.ocrypto -p password
 ```
 
-### 子命令模式 (支持短别名)
+安装后可用短别名：`ocrypt`、`op`
 
 ```bash
-# 查看文件信息
-open-cryptor info file.crypto
-open-cryptor i file.crypto          # 短别名
-
-# 解密文件
-open-cryptor decrypt file.crypto -p <password> -o <output_dir>
-open-cryptor d file.crypto -p <password>
-
-# 验证密码
-open-cryptor verify file.crypto -p <password>
-open-cryptor v file.crypto -p <password>
-
-# 列出文件内容
-open-cryptor list file.crypto -p <password>
-open-cryptor ls file.crypto -p <password>
-
-# 加密文件 (必须使用 encrypt/e 子命令)
-open-cryptor encrypt file.txt -o file.ocrypto -p <password>
-open-cryptor e file.txt -o file.ocrypto -p <password>
-
-# 读取密码提示
-open-cryptor hint file.crypto
-open-cryptor h file.crypto
+op file.crypto -p password      # 最简形式
 ```
 
-### 使用别名
+## 兼容性
 
-```bash
-# 等价于 open-cryptor (通过安装脚本创建)
-ocrypt d file.crypto -p password
-op file.crypto -p password           # 最简形式
-```
+| 操作 | 支持 |
+|------|:----:|
+| Encrypto → OpenCryptor（解密）| ✅ |
+| OpenCryptor → OpenCryptor | ✅ |
+| OpenCryptor → Encrypto | ❌ |
 
----
+> OpenCryptor 创建的 `.ocrypto` 文件无法被 MacPaw Encrypto 打开（单向兼容设计）。
+(我确实尝试过让 `.ocrypto` 文件能被 Encrypto 打开，但搞不定。所以目前就这样了。)
 
-## 支持的功能
+## 文档
+
+| 文档 | 说明 |
+|------|------|
+| **[安装指南](docs/installation.zh-CN.md)** | 下载、安装、配置别名 |
+| **[使用指南](docs/usage.zh-CN.md)** | 解密、加密、批量处理、全部选项 |
+| **[从源码编译](docs/building.zh-CN.md)** | 编译 CLI 和 GUI、项目结构 |
+| [设计文档](docs/design-doc.md) | 文件格式规范和架构 |
+| [CLI 设计](docs/cli-design.md) | 详细的 CLI 接口设计 |
+| [开发计划](docs/TODO.md) | 路线图和任务跟踪 |
+
+## 功能一览
 
 | 功能 | 状态 |
-|------|------|
-| AES-128-CBC 解密 | ✅ 支持 |
-| AES-192-CBC 解密 | ⏳ 计划中 |
-| AES-256-CBC 解密 | ⏳ 计划中 |
-| 密码验证 | ✅ 支持 |
-| 加密目录解析 | ✅ 支持 |
-| Zlib 解压缩 | ✅ 支持 |
-| HMAC 验证 | ⏳ 计划中 |
-| 多文件归档 | ⏳ 计划中 |
-| 流式大文件处理 | ⏳ 计划中 |
+|------|:----:|
+| AES-128/192/256-CBC 加解密 | ✅ |
+| PBKDF2-HMAC-SHA256 密钥派生 | ✅ |
+| HMAC 完整性验证 | ✅ |
+| Zlib 压缩 | ✅ |
+| 流式大文件处理 | ✅ |
+| Glob 批量处理 | ✅ |
+| 智能子命令检测 | ✅ |
+| 密码文件 (`-P`) | ✅ |
+| GUI 拖放支持 | ✅ |
 
----
+## 性能
 
-## 技术细节
-
-### 加密格式
-
-OpenCryptor 实现了 MacPaw Encrypto 的文件格式：
-
-- **Magic Header**: `MPE1` (4 bytes)
-- **Locator**: 包含目录位置、Salt、Flags 等元数据
-- **密钥派生**: PBKDF2-HMAC-SHA256 (4096 迭代)
-- **加密算法**: AES-CBC (128/192/256 位)
-- **压缩**: Zlib (可选)
-
-详细格式说明请参考 [设计文档](docs/design-doc.md)。
-
----
-
-## 开发状态
-
-当前处于 **Phase 1 (CLI 原型)** 已完成，正在进入 **Phase 2 (完整解密库)**。
-
-详细开发计划请参考 [TODO](docs/TODO.md)。
-
-### 已知限制
-
-- 大文件解密时内存占用较高（计划在 Phase 2 优化）
-- CPU 利用率未达到最优（计划调查和优化）
-
----
+| 指标 | 值 |
+|------|-----|
+| 解密速度 | **800 MiB/s** |
+| 3.68 GB 文件 | **5-6 秒** |
+| 内存占用 | **约 4 MB** |
 
 ## 许可证
 
 MIT License
-
----
-
-## 致谢
-
-- [MacPaw Encrypto](https://macpaw.com/encrypto) - 原始文件格式
-- Rust 加密库生态系统
-
----
 
 ## 免责声明
 
