@@ -6,16 +6,17 @@
 
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-green.svg)]()
+[![Platform](https://img.shields.io/badge/Platform-Windows-blue.svg)]()
 
 ---
 
+> **Note**: Pre-built binaries are currently Windows-only (the author's daily driver). The code is cross-platform Rust — macOS/Linux users can [build from source](docs/building.md). Contributions for other platforms are welcome!
+
 ## Why OpenCryptor?
 
-- **Cross-platform** — Encrypto only supports macOS/Windows; OpenCryptor runs anywhere Rust compiles
+- **Cross-platform** — Written in Rust; pre-built for Windows, buildable anywhere
 - **CLI + GUI** — Scriptable command-line tool with an optional graphical interface
-- **Smart mode** — Just pass a file: auto-detects whether to show info or decrypt
-- **Fast** — 800 MiB/s decrypt speed, 3.68 GB file in 5 seconds, ~4 MB memory
+- **Fast** — 800 MiB/s decrypt speed on i5-12400, 3.68 GB file in 5 seconds
 - **Open source** — Fully auditable encryption implementation
 
 ## Quick Start
@@ -76,15 +77,24 @@ op file.crypto -p password      # shortest form
 
 ## Performance
 
-| Metric | Value |
-|--------|-------|
-| Decrypt speed | **800 MiB/s** |
-| 3.68 GB file | **5-6 seconds** |
-| Memory usage | **~4 MB** |
+Benchmarked on Intel i5-12400, decrypting a 3.68 GB `.crypto` file:
+
+| Metric | OpenCryptor | Encrypto (reference) |
+|--------|:-----------:|:--------------------:|
+| Decrypt speed | **800 MiB/s** | ~50 MiB/s |
+| 3.68 GB file | **5-6 seconds** | ~70 seconds |
+| Memory usage | Proportional to file | Low, constant |
+
+> OpenCryptor trades memory for speed — it streams through a 1 MB buffer, but OS file cache may grow with file size. Encrypto uses smaller buffers and is more memory-conservative but significantly slower.
 
 ## License
 
 MIT License
+
+## Acknowledgments
+
+- [MacPaw ENCryptor](https://github.com/MacPaw/ENCryptor) (Apache 2.0) — Original `.crypto` file format reference. OpenCryptor is a clean-room Rust implementation; no source code was copied.
+- [MacPaw Encrypto](https://macpaw.com/encrypto) — The original desktop application
 
 ## Disclaimer
 

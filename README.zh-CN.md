@@ -6,16 +6,17 @@
 
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-green.svg)]()
+[![Platform](https://img.shields.io/badge/Platform-Windows-blue.svg)]()
 
 ---
 
+> **说明**: 目前仅提供 Windows 预编译版本（作者日常使用平台）。代码本身是跨平台的 Rust — macOS/Linux 用户可以[从源码编译](docs/building.zh-CN.md)。欢迎贡献其它平台的支持！
+
 ## 为什么选择 OpenCryptor？
 
-- **跨平台** — Encrypto 仅支持 macOS/Windows，OpenCryptor 可在任何 Rust 支持的平台运行
+- **跨平台** — Rust 编写，预编译支持 Windows，其它平台可自行编译
 - **CLI + GUI** — 可脚本化的命令行工具 + 可选图形界面
-- **智能模式** — 直接传入文件，自动判断显示信息或解密
-- **极速** — 解密速度 800 MiB/s，3.68 GB 文件仅需 5 秒，内存占用约 4 MB
+- **极速** — i5-12400 上解密速度达 800 MiB/s，3.68 GB 文件仅需 5 秒
 - **开源** — 完全开源，可审计加密实现
 
 ## 快速开始
@@ -75,15 +76,24 @@ op file.crypto -p password      # 最简形式
 
 ## 性能
 
-| 指标 | 值 |
-|------|-----|
-| 解密速度 | **800 MiB/s** |
-| 3.68 GB 文件 | **5-6 秒** |
-| 内存占用 | **约 4 MB** |
+基准测试环境: Intel i5-12400，解密 3.68 GB `.crypto` 文件:
+
+| 指标 | OpenCryptor | Encrypto (参考) |
+|------|:-----------:|:--------------:|
+| 解密速度 | **800 MiB/s** | ~50 MiB/s |
+| 3.68 GB 文件 | **5-6 秒** | ~70 秒 |
+| 内存占用 | 与文件大小相关 | 低，固定 |
+
+> OpenCryptor 以内存换速度 — 使用 1 MB 缓冲区流式处理，但操作系统文件缓存可能随文件大小增长。Encrypto 使用更小的缓冲区，内存更保守但明显更慢。
 
 ## 许可证
 
 MIT License
+
+## 致谢
+
+- [MacPaw ENCryptor](https://github.com/MacPaw/ENCryptor) (Apache 2.0) — `.crypto` 文件格式参考。OpenCryptor 是 Rust 全新实现，未复制任何源代码。
+- [MacPaw Encrypto](https://macpaw.com/encrypto) — 原版桌面应用
 
 ## 免责声明
 
