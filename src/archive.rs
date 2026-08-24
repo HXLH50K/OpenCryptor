@@ -3,7 +3,7 @@
 //! Full decryption workflow for .crypto/.ocrypto files
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use byteorder::{LittleEndian, ReadBytesExt};
@@ -14,6 +14,84 @@ use crate::constants::*;
 use crate::crypto::{derive_master_key, verify_password_with_directory, verify_password_without_directory, SessionKeyBlock};
 use crate::error::{CryptoError, Result};
 use crate::locator::Locator;
+
+const DECRYPT_BUFFER_SIZE: usize = 1024 * 1024;
+
+/// Fixed-memory reader that decrypts AES-CBC ciphertext as it is consumed.
+///
+/// Compressed archive entries must be fed to `ZlibDecoder` incrementally. The
+/// previous implementation collected the entire decrypted compressed stream in
+/// a growing `Vec`, which could temporarily use several times the entry size.
+struct StreamingDecryptReader<'a> {
+    input: &'a mut File,
+    session_key: &'a [u8],
+    current_iv: [u8; 16],
+    encrypted_remaining: usize,
+    plaintext_remaining: usize,
+    buffer: Vec<u8>,
+    buffer_pos: usize,
+    buffer_len: usize,
+    encrypted_processed: u64,
+}
+
+impl StreamingDecryptReader<'_> {
+    fn refill(&mut self) -> io::Result<bool> {
+        self.buffer_pos = 0;
+        self.buffer_len = 0;
+
+        if self.encrypted_remaining == 0 || self.plaintext_remaining == 0 {
+            return Ok(false);
+        }
+
+        let to_read = self.encrypted_remaining.min(DECRYPT_BUFFER_SIZE);
+        if to_read & 15 != 0 {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "encrypted data is not AES block aligned",
+            ));
+        }
+
+        self.input.read_exact(&mut self.buffer[..to_read])?;
+        let next_iv: [u8; 16] = self.buffer[to_read - 16..to_read]
+            .try_into()
+            .expect("slice length is fixed");
+
+        crate::crypto::aes_decrypt_no_padding_inplace(
+            self.session_key,
+            &self.current_iv,
+            &mut self.buffer[..to_read],
+        )
+        .map_err(|error| io::Error::new(ErrorKind::InvalidData, error.to_string()))?;
+
+        self.current_iv = next_iv;
+        self.encrypted_remaining -= to_read;
+        self.encrypted_processed += to_read as u64;
+
+        self.buffer_len = self.plaintext_remaining.min(to_read);
+        self.plaintext_remaining -= self.buffer_len;
+
+        Ok(self.buffer_len > 0)
+    }
+}
+
+impl Read for StreamingDecryptReader<'_> {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        if output.is_empty() {
+            return Ok(0);
+        }
+
+        if self.buffer_pos == self.buffer_len && !self.refill()? {
+            return Ok(0);
+        }
+
+        let available = self.buffer_len - self.buffer_pos;
+        let to_copy = available.min(output.len());
+        output[..to_copy]
+            .copy_from_slice(&self.buffer[self.buffer_pos..self.buffer_pos + to_copy]);
+        self.buffer_pos += to_copy;
+        Ok(to_copy)
+    }
+}
 
 /// File entry information
 #[derive(Debug, Clone)]
@@ -339,9 +417,6 @@ impl ArchiveDecryptor {
     ///
     /// Uses fixed-size buffer (1 MB) for chunked read, decrypt, decompress, write
     fn extract_encrypted_file_impl<F: Fn(u64, u64)>(&mut self, entry: &FileEntry, output_path: &Path, show_progress: bool, callback: &Option<F>) -> Result<()> {
-        // Buffer size: 1 MB (must be a multiple of 16 bytes)
-        const BUFFER_SIZE: usize = 1024 * 1024;
-        
         // Calculate session key block size
         let has_hmac = self.locator.hmac_files();
         let session_block_size = if has_hmac {
@@ -397,9 +472,17 @@ impl ArchiveDecryptor {
         // Get last ciphertext block as next data IV
         let mut current_iv: [u8; 16] = local_header_encrypted[local_header_encrypted.len()-16..].try_into().unwrap();
         
+        // Compressed entries have two substantial stages: decrypting the
+        // compressed stream and decompressing/writing the original bytes.
+        let total_work = if entry.compressed_size > 0 {
+            (encrypted_data_size as u64).saturating_add(entry.original_size)
+        } else {
+            encrypted_data_size as u64
+        };
+
         // Create progress bar
         let progress = if show_progress {
-            let pb = ProgressBar::new(encrypted_data_size as u64);
+            let pb = ProgressBar::new(total_work);
             pb.set_style(ProgressStyle::default_bar()
                 .template("{spinner:.green} [{elapsed_precise}] [{bar:40.cyan/blue}] {bytes}/{total_bytes} ({bytes_per_sec}, ETA: {eta})")
                 .unwrap()
@@ -414,52 +497,22 @@ impl ArchiveDecryptor {
         
         // If decompression needed, use streaming
         if entry.compressed_size > 0 {
-            // Compressed: collect decrypted data in fixed buffer, then decompress
-            // Note: for large compressed files, this still uses considerable memory
-            let mut decrypted_buffer = Vec::with_capacity(data_size.min(BUFFER_SIZE * 8)); // max pre-allocate 8 MB
-            let mut buffer = vec![0u8; BUFFER_SIZE];
-            
-            while remaining > 0 {
-                let to_read = remaining.min(BUFFER_SIZE);
-                
-                let actually_read = self.file.read(&mut buffer[..to_read])?;
-                if actually_read == 0 {
-                    break;
-                }
-                
-                // Ensure 16-byte alignment
-                let aligned_chunk_size = (actually_read / 16) * 16;
-                if aligned_chunk_size == 0 {
-                    break;
-                }
-                
-                // Save last ciphertext block for next IV (save before decryption!)
-                let next_iv: [u8; 16] = buffer[aligned_chunk_size-16..aligned_chunk_size].try_into().unwrap();
-                
-                // In-place decryption
-                crate::crypto::aes_decrypt_no_padding_inplace(&session.session_key, &current_iv, &mut buffer[..aligned_chunk_size])?;
-                current_iv = next_iv;
-                
-                decrypted_buffer.extend_from_slice(&buffer[..aligned_chunk_size]);
-                remaining -= aligned_chunk_size;
-                
-                // Update progress
-                if let Some(ref pb) = progress {
-                    pb.set_position((encrypted_data_size - remaining) as u64);
-                }
-                if let Some(ref cb) = callback {
-                    cb((encrypted_data_size - remaining) as u64, encrypted_data_size as u64);
-                }
-            }
-            
-            // Truncate to actual data size
-            if decrypted_buffer.len() > data_size {
-                decrypted_buffer.truncate(data_size);
-            }
-            
-            // Decompress
-            let mut decoder = ZlibDecoder::new(&decrypted_buffer[..]);
+            // Stream decryption directly into zlib. Memory remains bounded by
+            // the 1 MiB decrypt buffer plus the 64 KiB output buffer.
+            let decrypting_reader = StreamingDecryptReader {
+                input: &mut self.file,
+                session_key: &session.session_key,
+                current_iv,
+                encrypted_remaining: encrypted_data_size,
+                plaintext_remaining: data_size,
+                buffer: vec![0u8; DECRYPT_BUFFER_SIZE],
+                buffer_pos: 0,
+                buffer_len: 0,
+                encrypted_processed: 0,
+            };
+            let mut decoder = ZlibDecoder::new(decrypting_reader);
             let mut decompressed_chunk = vec![0u8; 64 * 1024];
+            let mut total_written = 0u64;
             loop {
                 let n = decoder.read(&mut decompressed_chunk)
                     .map_err(|e| CryptoError::DecompressionFailed(e.to_string()))?;
@@ -467,20 +520,38 @@ impl ArchiveDecryptor {
                     break;
                 }
                 output_file.write_all(&decompressed_chunk[..n])?;
+                total_written += n as u64;
+
+                let completed = decoder
+                    .get_ref()
+                    .encrypted_processed
+                    .saturating_add(total_written)
+                    .min(total_work);
+                if let Some(ref pb) = progress {
+                    pb.set_position(completed);
+                }
+                if let Some(ref cb) = callback {
+                    cb(completed, total_work);
+                }
             }
-            // Explicitly free decrypted buffer
-            drop(decrypted_buffer);
+
+            if total_written != entry.original_size {
+                return Err(CryptoError::DecompressionFailed(format!(
+                    "size mismatch: expected {} bytes, wrote {} bytes",
+                    entry.original_size, total_written
+                )));
+            }
         } else {
             // No decompression, stream write directly (in-place decryption, zero-copy)
             let mut total_written = 0usize;
             // Pre-allocate fixed buffer, reuse to avoid repeated allocation
-            let mut buffer = vec![0u8; BUFFER_SIZE];
+            let mut buffer = vec![0u8; DECRYPT_BUFFER_SIZE];
             // Periodic flush counter (every 64 MB to reduce memory pressure)
             let mut bytes_since_flush = 0usize;
             const FLUSH_INTERVAL: usize = 64 * 1024 * 1024; // 64 MB
             
             while remaining > 0 && total_written < data_size {
-                let to_read = remaining.min(BUFFER_SIZE);
+                let to_read = remaining.min(DECRYPT_BUFFER_SIZE);
                 
                 // Read directly into pre-allocated buffer
                 let actually_read = self.file.read(&mut buffer[..to_read])?;

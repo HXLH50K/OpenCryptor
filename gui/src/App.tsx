@@ -144,8 +144,8 @@ function EncryptPage({ onBack }: { onBack: () => void }) {
       {(isBusy || progress) && (
         <div className="progress-section">
           <div className="progress-bar">
-            <div className={`progress-fill${isBusy && (!progress || progress.percent === 0) ? ' progress-indeterminate' : ''}`}
-              style={progress && progress.percent > 0 ? { width: `${progress.percent}%` } : undefined} />
+            <div className="progress-fill"
+              style={{ width: `${progress?.percent ?? 0}%` }} />
           </div>
           {progress && <div className="progress-text">
             <span>{progress.percent.toFixed(1)}%</span>
@@ -322,8 +322,8 @@ function DecryptPage({ onBack }: { onBack: () => void }) {
       {(isBusy || progress) && (
         <div className="progress-section">
           <div className="progress-bar">
-            <div className={`progress-fill${isBusy && (!progress || progress.percent === 0) ? ' progress-indeterminate' : ''}`}
-              style={progress && progress.percent > 0 ? { width: `${progress.percent}%` } : undefined} />
+            <div className="progress-fill"
+              style={{ width: `${progress?.percent ?? 0}%` }} />
           </div>
           {progress && <div className="progress-text">
             <span>{progress.percent.toFixed(1)}%</span>
