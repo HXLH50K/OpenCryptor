@@ -276,25 +276,6 @@ button:disabled {
   transition: width 0.15s ease;
 }
 
-.progress-indeterminate {
-  width: 40% !important;
-  animation: indeterminate 1.2s ease-in-out infinite;
-}
-
-@keyframes indeterminate {
-  0% {
-    margin-left: 0%;
-  }
-
-  50% {
-    margin-left: 60%;
-  }
-
-  100% {
-    margin-left: 0%;
-  }
-}
-
 .progress-text {
   display: flex;
   justify-content: center;
