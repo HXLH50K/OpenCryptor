@@ -623,6 +623,8 @@ pub fn encrypt_path_with_callback<P: AsRef<Path>, Q: AsRef<Path>, F: Fn(u64, u64
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ArchiveDecryptor;
+    use std::cell::RefCell;
     use std::io::Read;
     use tempfile::tempdir;
 
@@ -634,8 +636,9 @@ mod tests {
         let crypto_file = temp_dir.path().join("test.crypto");
         let output_dir = temp_dir.path().join("output");
 
-        // Write test content
-        std::fs::write(&test_file, b"Hello, World!").unwrap();
+        // Large, compressible input exercises the streaming decompression path.
+        let original = b"OpenCryptor streaming regression test\n".repeat(256 * 1024);
+        std::fs::write(&test_file, &original).unwrap();
         std::fs::create_dir(&output_dir).unwrap();
 
         // Encrypt
@@ -647,7 +650,33 @@ mod tests {
         };
         encrypt_path(&test_file, &crypto_file, "password123", options, false).unwrap();
 
-        // Verify file created
+        // Verify archive creation and streaming extraction.
         assert!(crypto_file.exists());
+
+        let mut decryptor = ArchiveDecryptor::open(&crypto_file, "password123").unwrap();
+        let entries = decryptor.list_files().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].compressed_size > 0);
+
+        let progress = RefCell::new(Vec::new());
+        let extracted = decryptor
+            .extract_file_with_callback(&entries[0], &output_dir, |done, total| {
+                progress.borrow_mut().push((done, total));
+            })
+            .unwrap();
+
+        let mut actual = Vec::new();
+        File::open(extracted)
+            .unwrap()
+            .read_to_end(&mut actual)
+            .unwrap();
+        assert_eq!(actual, original);
+
+        let updates = progress.into_inner();
+        assert!(!updates.is_empty());
+        let (last_done, last_total) = updates.last().copied().unwrap();
+        assert_eq!(last_done, last_total);
+        assert!(updates.iter().all(|(done, total)| done <= total));
+        assert!(updates.windows(2).all(|pair| pair[0].0 <= pair[1].0));
     }
 }
