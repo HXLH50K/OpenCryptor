@@ -22,10 +22,7 @@ const DECRYPT_BUFFER_SIZE: usize = 1024 * 1024;
 /// Compressed archive entries must be fed to `ZlibDecoder` incrementally. The
 /// previous implementation collected the entire decrypted compressed stream in
 /// a growing `Vec`, which could temporarily use several times the entry size.
-struct StreamingDecryptReader<'a, 'cb, F>
-where
-    F: Fn(u64, u64),
-{
+struct StreamingDecryptReader<'a> {
     input: &'a mut File,
     session_key: &'a [u8],
     current_iv: [u8; 16],
@@ -35,15 +32,9 @@ where
     buffer_pos: usize,
     buffer_len: usize,
     encrypted_processed: u64,
-    total_work: u64,
-    progress: Option<&'cb ProgressBar>,
-    callback: &'cb Option<F>,
 }
 
-impl<'a, 'cb, F> StreamingDecryptReader<'a, 'cb, F>
-where
-    F: Fn(u64, u64),
-{
+impl StreamingDecryptReader<'_> {
     fn refill(&mut self) -> io::Result<bool> {
         self.buffer_pos = 0;
         self.buffer_len = 0;
@@ -79,21 +70,11 @@ where
         self.buffer_len = self.plaintext_remaining.min(to_read);
         self.plaintext_remaining -= self.buffer_len;
 
-        if let Some(progress) = self.progress {
-            progress.set_position(self.encrypted_processed);
-        }
-        if let Some(callback) = self.callback {
-            callback(self.encrypted_processed, self.total_work);
-        }
-
         Ok(self.buffer_len > 0)
     }
 }
 
-impl<F> Read for StreamingDecryptReader<'_, '_, F>
-where
-    F: Fn(u64, u64),
-{
+impl Read for StreamingDecryptReader<'_> {
     fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
         if output.is_empty() {
             return Ok(0);
@@ -528,9 +509,6 @@ impl ArchiveDecryptor {
                 buffer_pos: 0,
                 buffer_len: 0,
                 encrypted_processed: 0,
-                total_work,
-                progress: progress.as_ref(),
-                callback,
             };
             let mut decoder = ZlibDecoder::new(decrypting_reader);
             let mut decompressed_chunk = vec![0u8; 64 * 1024];
@@ -544,8 +522,11 @@ impl ArchiveDecryptor {
                 output_file.write_all(&decompressed_chunk[..n])?;
                 total_written += n as u64;
 
-                let completed = (encrypted_data_size as u64)
-                    .saturating_add(total_written.min(entry.original_size));
+                let completed = decoder
+                    .get_ref()
+                    .encrypted_processed
+                    .saturating_add(total_written)
+                    .min(total_work);
                 if let Some(ref pb) = progress {
                     pb.set_position(completed);
                 }
